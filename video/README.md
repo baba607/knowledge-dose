@@ -43,14 +43,15 @@ topics.json (20 starter topics, 10 morning + 10 evening)
 | `state.json` | rotation state — which topics are posted (empty to start) |
 | `drafts.json` | Gemini/Groq script drafts awaiting human review (empty to start) |
 | `assets/music.json` + `assets/music/` | 4 CC0 music tracks |
-| `scripts/` | 16 pipeline scripts (see below) |
+| `scripts/` | 18 pipeline scripts (see below) |
 | `tests/` | 9 offline test files (105 tests, no secrets needed) |
 | `requirements.txt` | full dep list for this pipeline |
 
 Scripts: `run.py`, `make_video.py`, `gen_scripts.py`, `gen_meta.py`,
 `word_captions.py`, `stock_media.py`, `preflight.py`, `vault.py`,
 `gh_release.py`, `publish_fb.py`, `publish_ig.py`, `publish_yt.py`,
-`post_comment.py`, `summary.py`, `keyword_research.py`, `yt_auth_local.py`.
+`post_comment.py`, `summary.py`, `keyword_research.py`, `yt_auth_local.py`,
+`publish_threads.py`, `publish_tg.py`.
 
 ## Schedule (GitHub Actions — `.github/workflows/daily-video.yml`)
 
@@ -97,10 +98,10 @@ API key issuance; Wikimedia + Pixabay cover images.
 ## Threads / Telegram — optional, disabled by default
 
 Knowledge Dose has no Threads account and no Telegram channel/bot yet, so
-`publish_threads.py` / `publish_tg.py` are **not** in this repo and the
-pipeline skips them whenever their secrets are absent. Preflight checks
-only the 3 active platforms (FB, IG, YouTube). If those accounts are ever
-created, add the two publish scripts, the secrets (`THREADS_USER_ID`,
+`publish_threads.py` / `publish_tg.py` are **in this repo but disabled by
+default** — the pipeline skips them whenever their secrets are absent.
+Preflight checks only the 3 active platforms (FB, IG, YouTube). If those
+accounts are ever created, add the secrets (`THREADS_USER_ID`,
 `THREADS_ACCESS_TOKEN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) and the
 workflow env lines — see `SECRETS.md`.
 
@@ -108,8 +109,8 @@ workflow env lines — see `SECRETS.md`.
 
 1. The 2–3 API keys above (Gemini + Groq needed; Pixabay recommended) —
    added to GitHub Secrets, values never in chat/files.
-2. Upload these new files to GitHub **via the website** (connector push is
-   403 on this repo, and workflow files can't go through the API at all).
+2. ~~Upload these new files to GitHub **via the website**~~ — **DONE**
+   (video pipeline + workflows live in the repo, 19 commits).
 3. First dry-run in Actions, then first real post — verify live on all
    3 platforms.
 4. Decide the posting schedule (pipeline targets 08:00 + 19:00 IST, same as
