@@ -292,6 +292,102 @@ def try_extras(manifest, topic_id, entry, video_path=None):
         save_manifest_safe(manifest)
 
 
+def _report_outcome(topic_id, ok, done_platforms, slot):
+    """Append the publish result to today's daily report. Guarded —
+    a report failure never changes the run's outcome."""
+    try:
+        import daily_report
+        status = "POSTED" if ok else "PARTIAL (vault me park, agli run retry karegi)"
+        daily_report.append_section(
+            daily_report.ist_today(),
+            f"Publish — {slot} ({ist_now():%H:%M IST})",
+            [f"- Topic: `{topic_id}` — {status}",
+             f"- Platforms done: {', '.join(done_platforms) or 'none'}"])
+    except Exception as e:
+        print(f"[WARN] daily report publish section failed: {e}")
+
+
+def _db_mark_published(topic_id, results, youtube_deferred=False):
+    """After a successful publish, mirror the result into topics_db.json
+    (status PUBLISHED + platforms + publishing date) so the topic engine
+    and state.json stay in sync. Best-effort: a DB failure is warned
+    loudly but never fails a run whose video is already live — state.json
+    stays the source of truth and the daily report notes the gap."""
+    try:
+        import topic_db as _tdb
+        db = _tdb.TopicDB(os.path.join(ROOT, "topics_db.json"))
+        topic = db.get(topic_id)
+        if topic is None:
+            print(f"[WARN] topics_db: {topic_id} not in the DB — "
+                  "no PUBLISHED mirror (pre-DB topic).")
+            return
+        platforms = [p for p, v in (results or {}).items() if v]
+        db.record_published(topic_id, platforms,
+                            ist_now().date().isoformat())
+        extra = {}
+        if youtube_deferred:
+            extra["verification_notes"] = (
+                (topic.get("verification_notes") or "")
+                + " [youtube deferred to backlog]")
+        db.mark(topic_id, "PUBLISHED", video_status="published", **extra)
+        db.save()
+        print(f"topics_db: {topic_id} -> PUBLISHED on {platforms}")
+    except Exception as e:
+        print(f"[WARN] topics_db PUBLISHED update failed for {topic_id}: "
+              f"{e} (video is live; state.json is the source of truth)")
+
+
+def _queue_topic(slot):
+    """Read queue.json for TODAY (IST) and return
+    (topic_dict, category, safety_notes) for the slot, or (None, None,
+    '') when there is no usable queue entry — the caller then falls
+    back to the topics.json rotation (evergreen failover)."""
+    try:
+        queue = load("queue.json")
+    except Exception as e:
+        print(f"queue: no queue.json ({e}) — falling back to topics.json")
+        return None, None, ""
+    today = ist_now().date().isoformat()
+    if queue.get("date") != today:
+        print(f"queue: queue.json is for {queue.get('date')}, today is "
+              f"{today} — stale, falling back to topics.json")
+        return None, None, ""
+    key = "video1" if slot == "morning" else "video2"
+    entry = (queue.get(key) or {})
+    topic_id = entry.get("topic_id")
+    if not topic_id:
+        print(f"queue: no {key} entry — falling back to topics.json")
+        return None, None, ""
+    try:
+        import topic_db as _tdb
+        db = _tdb.TopicDB(os.path.join(ROOT, "topics_db.json"))
+        rec = db.get(topic_id)
+    except Exception as e:
+        print(f"queue: cannot read topics_db.json ({e}) — falling back")
+        return None, None, ""
+    if rec is None:
+        print(f"queue: topic {topic_id} not in topics_db.json — "
+              "falling back to topics.json")
+        return None, None, ""
+    if not (rec.get("script") or "").strip():
+        print(f"queue: topic {topic_id} has no script yet — falling back "
+              "to topics.json (research job did not script it)")
+        return None, None, ""
+    topic = {
+        "id": rec["id"],
+        "title": rec.get("title") or rec.get("topic", ""),
+        "hook": rec.get("hook", ""),
+        "desc_extra": rec.get("desc_extra", ""),
+        "script": rec["script"],
+        "slot": slot,
+        "image_query": rec.get("image_query", ""),
+        "stock_query": rec.get("stock_query", ""),
+    }
+    print(f"queue: {slot} <- {topic_id} "
+          f"({entry.get('category')}, score {entry.get('score')})")
+    return topic, entry.get("category"), rec.get("verification_notes", "")
+
+
 def finish_entry(manifest, state, topic_id, entry):
     """All platforms have it: clear the vault slot, remember it forever."""
     try:
@@ -312,6 +408,8 @@ def finish_entry(manifest, state, topic_id, entry):
         "comments": {p: s.get("status") for p, s in entry.get("extras", {}).items()},
     }
     save("state.json", state)
+    _db_mark_published(topic_id, {p: entry["platforms"][p]["id"]
+                                  for p in entry["platforms"]})
 
 
 def park_yt_backlog(manifest, state, topic_id, entry):
@@ -334,6 +432,9 @@ def park_yt_backlog(manifest, state, topic_id, entry):
         "youtube_deferred": True,
     }
     save("state.json", state)
+    _db_mark_published(topic_id, {p: entry["platforms"][p]["id"]
+                                  for p in entry["platforms"]},
+                       youtube_deferred=True)
     print(f"YT BACKLOG: {topic_id} — video vault me park hai; YouTube "
           "wapas aate hi apne aap chadh jayegi.")
 
@@ -429,15 +530,26 @@ def main():
     ap.add_argument("--slot", choices=["morning", "evening"], required=True)
     ap.add_argument("--dry-run", action="store_true",
                     help="build the video but do not publish or update state")
+    ap.add_argument("--from-queue", action="store_true",
+                    help="take today's topic from queue.json (autonomous "
+                    "cycle); if the queue is missing/stale/script-less, "
+                    "fall back to the topics.json rotation")
     args = ap.parse_args()
 
     topics = load("topics.json")
     state = load("state.json")
 
+    # Autonomous cycle: queue first, evergreen rotation as failover.
+    queue_topic = queue_category = queue_notes = None
+    if args.from_queue:
+        queue_topic, queue_category, queue_notes = _queue_topic(args.slot)
+
     if args.dry_run:
-        topic = pick_topic(topics, set(state.get("posted", {})),
-                           {v.get("fingerprint") for v in state.get("posted", {}).values()},
-                           args.slot)
+        topic = queue_topic
+        if topic is None:
+            topic = pick_topic(topics, set(state.get("posted", {})),
+                               {v.get("fingerprint") for v in state.get("posted", {}).values()},
+                               args.slot)
         if topic is None:
             print(f"ERROR: no script-ready topic left for slot={args.slot}.")
             return 2
@@ -500,24 +612,32 @@ def main():
     posted_ids = (set(state.get("posted", {})) | set(manifest["done"])
                   | set(manifest["quarantined"]) | set(manifest["yt_backlog"]))
 
-    # 2) Next topic.
-    topic = pick_topic(topics, posted_ids, done_fps, args.slot)
-    left = script_ready_left(topics, posted_ids, args.slot)
-    if left <= 3:
-        print(f"WARNING: TOPIC BANK LOW — only {left} script-ready topic(s) "
-              f"left for slot={args.slot}. Monthly topic refresh due.")
+    # 2) Next topic — queue first, rotation as failover.
+    topic = queue_topic
+    if topic is None:
+        topic = pick_topic(topics, posted_ids, done_fps, args.slot)
+        left = script_ready_left(topics, posted_ids, args.slot)
+        if left <= 3:
+            print(f"WARNING: TOPIC BANK LOW — only {left} script-ready topic(s) "
+                  f"left for slot={args.slot}. Monthly topic refresh due.")
     if topic is None:
         print(f"ERROR: no script-ready topic left for slot={args.slot}. "
               "Add narration scripts in topics.json — refusing to post filler.")
         return 2
-    print(f"topic: {topic['id']} — {topic['title']}")
+    print(f"topic: {topic['id']} — {topic['title']}"
+          + (" (queue)" if queue_topic is not None else ""))
 
     workdir = os.path.join(ROOT, "build", f"{ist_now():%Y%m%d}-{args.slot}-{topic['id']}")
     built = make_video.build(topic, workdir)
 
     # Metadata: Gemini har video ke hisaab se banata hai (dynamic);
     # na mile to purani rotation wali fallback — post kabhi nahi rukti.
-    meta = gen_meta.generate(topics, topic)
+    # Queue topics apni category + verification notes saath laate hain
+    # (health -> medical-safety rules + disclaimer; facts -> accuracy
+    # floor); rotation bank facts hi hai.
+    meta = gen_meta.generate(topics, topic,
+                             category=queue_category or "facts",
+                             safety_notes=queue_notes)
     if meta:
         caption, description = meta["caption"], meta["description"]
         yt_title, yt_tags = meta["yt_title"], meta["yt_tags"]
@@ -557,12 +677,17 @@ def main():
             finish_entry(manifest, state, topic["id"], entry)
         else:
             park_yt_backlog(manifest, state, topic["id"], entry)
-        print(json.dumps({"posted": topic["id"], "ok": [
-            p for p, s in entry["platforms"].items() if s["status"] == "done"]},
+        done = [p for p, s in entry["platforms"].items()
+                if s["status"] == "done"]
+        _report_outcome(topic["id"], True, done, args.slot)
+        print(json.dumps({"posted": topic["id"], "ok": done},
             ensure_ascii=False))
         return 0
     entry["attempts"] = entry.get("attempts", 0) + 1
     vault.save_manifest(manifest)
+    _report_outcome(topic["id"], False,
+                    [p for p, s in entry["platforms"].items()
+                     if s["status"] == "done"], args.slot)
     print(f"PARTIAL: {topic['id']} stays in the vault (attempt "
           f"{entry['attempts']}/{MAX_ATTEMPTS}) — the next run will retry "
           "only the missing platforms.")

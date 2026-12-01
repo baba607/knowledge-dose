@@ -130,12 +130,30 @@ SIRF ek JSON object do: {{"score": 1-10 ka number, "complete": true/false, "issu
             "complete": bool(raw.get("complete")), "issues": issues}
 
 
-def _prompt(topic, next_title):
+def _prompt(topic, next_title, category=None, safety=None):
     slot_hi = "सुबह का ज्ञान (सुबह)" if topic["slot"] == "morning" else "रहस्य ज्ञान (शाम)"
     when = "कल सुबह" if topic["slot"] == "morning" else "कल शाम"
+    safety_block = ""
+    if category == "health":
+        try:
+            from verify import MEDICAL_DISCLAIMER
+        except Exception:
+            MEDICAL_DISCLAIMER = ("Ye jankari sirf awareness ke liye hai, "
+                                  "ilaaj ke liye doctor se salah lein.")
+        safety_block = f"""
+SWASTHYA SURAKSHA (lazmi — is video par sakht niyam):
+- Sirf WHO / MoHFW / ICMR / AIIMS jaisi trusted sources ke pakke facts likho. Koi dawa ka dose, khud se ilaaj, diagnosis, khatarnak combination ya "100% ilaaj" wala dawa bilkul nahi.
+- Dar se nahi, awareness se likho. Emergency wali baat ho to 108/112 number zaroor do.
+- Script ke ant me, CTA se pehle, ye disclaimer lazmi jodo: "{MEDICAL_DISCLAIMER}\""""
+    elif category == "facts":
+        safety_block = """
+TATHYA NIYAM (lazmi): koi fake, badha-chadha kar ya bina verify wala tathya nahi. Jo pakka na ho use "kaha jata hai" / "mana jata hai" kaho. Koi date, sankhya ya naam andaze se bilkul mat banao."""
+    if safety:
+        safety_block += f"\nVerification notes (inhe dhyan me rakho): {safety}"
     return f"""Tum Hindi channel "Knowledge Dose" ke liye ek Shorts video ki narration script ka DRAFT likh rahe ho. Series: {slot_hi}.
 Video ka vishay (title): {topic['title']}
 Jagah/vishay ki search query (andaz ke liye): {topic['image_query']}
+{safety_block}
 
 SIRF ek JSON object do: {{"hook": "...", "desc_extra": "...", "script": "...", "stock_query": "..."}}
 
@@ -156,10 +174,133 @@ def _next_title(topics, topic):
     return nxt["title"].split("|")[0].strip()
 
 
+def _draft_for_queue():
+    """Autonomous-cycle path (research job): draft scripts for the 2
+    topics in queue.json that do not have one yet. Scripts go through
+    verify.py before they are accepted; a rejected script marks the
+    topic rejected (the daily run then falls back to the evergreen
+    bank for that slot — never a bad script). Returns (made, needed).
+    Drafts are ALSO appended to drafts.json for the record."""
+    import topic_db as _tdb
+    queue = json.load(open(os.path.join(ROOT, "queue.json"),
+                           encoding="utf-8"))
+    db = _tdb.TopicDB(os.path.join(ROOT, "topics_db.json"))
+    try:
+        drafts = json.load(open(os.path.join(ROOT, "drafts.json"),
+                                encoding="utf-8"))
+    except Exception:
+        drafts = {"drafts": []}
+    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    made = needed = 0
+    for key in ("video1", "video2"):
+        entry = queue.get(key) or {}
+        tid = entry.get("topic_id")
+        if not tid:
+            print(f"queue draft: no {key} entry — skipping")
+            continue
+        rec = db.get(tid)
+        if rec is None:
+            print(f"queue draft: {tid} not in topics_db.json — skipping")
+            continue
+        if (rec.get("script") or "").strip():
+            print(f"queue draft: script already ready: {tid}")
+            continue
+        needed += 1
+        slot = "morning" if key == "video1" else "evening"
+        other_key = "video2" if key == "video1" else "video1"
+        other = db.get((queue.get(other_key) or {}).get("topic_id") or "")
+        next_title = ((other or {}).get("title") or "kal ki video")
+        topic = {"id": tid,
+                 "title": rec.get("title") or rec.get("topic", ""),
+                 "slot": slot,
+                 "image_query": rec.get("image_query", "")}
+        try:
+            raw = _draft_json(_prompt(
+                topic, next_title, category=entry.get("category"),
+                safety=rec.get("verification_notes", "")))
+            script = str(raw.get("script") or "").strip()
+            hook = str(raw.get("hook") or "").strip()
+            desc = str(raw.get("desc_extra") or "").strip()
+            if not (600 <= len(script) <= 1250) or len(hook) < 10:
+                print(f"queue draft rejected (bad shape): {tid} "
+                      f"script={len(script)} chars")
+                continue
+            stock = str(raw.get("stock_query") or "").strip()[:60]
+            # Health scripts MUST carry the disclaimer. The prompt asks
+            # for it; if Gemini omitted it, append the exact string
+            # rather than rejecting a good script for a missing line.
+            if (entry.get("category") or "").lower() == "health":
+                try:
+                    import verify as _v_disc
+                    disclaimer = _v_disc.MEDICAL_DISCLAIMER
+                except Exception:
+                    disclaimer = ("Ye jankari sirf awareness ke liye hai, "
+                                  "ilaaj ke liye doctor se salah lein.")
+                if disclaimer not in script:
+                    script = script.rstrip() + "\n" + disclaimer
+            probe = dict(rec)
+            probe.update({"script": script, "hook": hook,
+                          "desc_extra": desc})
+            try:
+                import verify as _verify
+                # Script-time gate: disclaimer + emergency guidance are
+                # hard requirements here; a health script with no source
+                # URL passes only under the trusted-sources-only prompt
+                # (recorded honestly in verification_notes).
+                res = _verify.verify_topic(probe, script_time=True)
+                if not res.get("ok"):
+                    db.record_rejection(
+                        dict(rec), "; ".join(res.get("reasons") or []))
+                    print(f"queue draft REJECTED by verify: {tid}: "
+                          f"{res.get('reasons')}")
+                    continue
+                verify_fields = {
+                    "verified_sources": res.get("verified_sources", []),
+                    "verification_date": res.get("verification_date"),
+                    "verification_notes": res.get("verification_notes", ""),
+                }
+            except ImportError:
+                print("verify module missing — script kept without QC")
+                verify_fields = {}
+            new_status = ("SCRIPTED" if rec.get("status")
+                          == "APPROVED_BY_AI_QC" else rec.get("status"))
+            db.mark(tid, new_status, script=script, hook=hook,
+                    desc_extra=desc, stock_query=stock or rec.get("stock_query", ""),
+                    script_status="ready", **verify_fields)
+            drafts["drafts"].append({
+                "id": tid, "hook": hook, "desc_extra": desc,
+                "script": script, "stock_query": stock,
+                "drafted_at": dt.datetime.now(ist).isoformat(timespec="seconds"),
+                "from_queue": queue.get("date"),
+            })
+            made += 1
+            print(f"queue drafted: {tid} ({len(script)} chars)")
+        except Exception as e:
+            print(f"queue draft failed for {tid}: {e}")
+    db.save()
+    with open(os.path.join(ROOT, "drafts.json"), "w", encoding="utf-8") as f:
+        json.dump(drafts, f, ensure_ascii=False, indent=1)
+    print(f"queue drafts: {made} made, {needed} needed")
+    return made, needed
+
+
 def main():
     if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GROQ_API_KEY")):
         print("ERROR: neither GEMINI_API_KEY nor GROQ_API_KEY is set")
         return 1
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--from-queue", action="store_true",
+                    help="draft scripts for the 2 topics in queue.json "
+                    "(autonomous cycle) instead of the topics.json bank")
+    args = ap.parse_args()
+    if args.from_queue:
+        made, needed = _draft_for_queue()
+        if needed and not made:
+            print("ERROR: queue topics needed scripts and 0 were made — "
+                  "all AI providers failed or verify rejected them.")
+            return 1
+        return 0
     topics_path = os.path.join(ROOT, "topics.json")
     drafts_path = os.path.join(ROOT, "drafts.json")
     topics = json.load(open(topics_path, encoding="utf-8"))["topics"]

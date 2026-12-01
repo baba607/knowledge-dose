@@ -124,18 +124,36 @@ def _trending_hint():
         return ""
 
 
-def _prompt(topics, topic, trending, keywords=None):
+def _prompt(topics, topic, trending, keywords=None, category=None,
+            safety_notes=None):
     slot_hi = "सुबह का ज्ञान" if topic["slot"] == "morning" else "रहस्य ज्ञान"
     trend_line = (f"\nAaj India me Education category ke popular titles (sirf andaz ke liye, copy bilkul mat karna): {trending}"
                   if trending else "")
     kw_line = (f"\nLog YouTube/Google/Bing par asal me ye khojte hain (asal search data, keyword_research se): {' | '.join(keywords)} — inme se jo is kahani par sach me fit baithe unhe tags/hashtags me swabhavik roop se istemal karo; jo fit na baithe use zabardasti mat ghusedo, aur in shabdon se script se bahar ka koi dawa mat banao."
                if keywords else "")
+    safety_block = ""
+    if category == "health":
+        try:
+            from verify import MEDICAL_DISCLAIMER
+        except Exception:
+            MEDICAL_DISCLAIMER = ("Ye jankari sirf awareness ke liye hai, "
+                                  "ilaaj ke liye doctor se salah lein.")
+        safety_block = (f"\nMEDICAL SAFETY (lazmi): title/caption/description "
+                        f"me koi dose, khud-ilaaj, diagnosis ya treatment "
+                        f"claim nahi — sirf awareness. Description ke ant "
+                        f"me ye disclaimer lazmi jodo: \"{MEDICAL_DISCLAIMER}\"")
+    elif category == "facts":
+        safety_block = ("\nFACTS (lazmi): koi fake, badha-chadha kar ya bina "
+                        "verify wala claim nahi — jo script me nahi hai woh "
+                        "metadata me nahi.")
+    if safety_notes:
+        safety_block += f"\nVerification notes: {safety_notes}"
     return f"""Tum ek Hindi YouTube channel "Knowledge Dose" ke SEO expert ho. Neeche ek Shorts video ki script di hai ({slot_hi} series). Isi video ke liye metadata banao.
 
 Hook: {topic['hook']}
 Draft title: {topic['title']}
 Description extra: {topic['desc_extra']}
-Script: {topic['script']}{trend_line}{kw_line}
+Script: {topic['script']}{trend_line}{kw_line}{safety_block}
 
 SIRF ek JSON object do (koi extra text nahi):
 {{"yt_title": "...", "caption": "...", "description": "...", "tags": ["...", ...], "hashtags": ["#...", ...], "question": "..."}}
@@ -255,12 +273,16 @@ def _ensure_keywords(meta, keywords):
     return meta
 
 
-def generate(topics, topic):
+def generate(topics, topic, category=None, safety_notes=None):
     """Returns {yt_title, caption, description, yt_tags} or None.
     Provider chain: Gemini, then Groq (both free), then None —
-    the caller falls back to deterministic rotation. Never raises."""
+    the caller falls back to deterministic rotation. Never raises.
+    `category` / `safety_notes` (from the topic DB) inject the
+    medical-safety rules and disclaimer requirement for health topics
+    and the accuracy floor for facts topics into the prompt."""
     keywords = _keyword_hint(topic)
-    prompt = _prompt(topics, topic, _trending_hint(), keywords)
+    prompt = _prompt(topics, topic, _trending_hint(), keywords,
+                     category=category, safety_notes=safety_notes)
     providers = []
     if os.environ.get("GEMINI_API_KEY"):
         providers.append(("Gemini", _gemini_json))
