@@ -1,0 +1,66 @@
+name: Knowledge Dose — Weekly Learning
+
+# NOTE: workflow files CANNOT be pushed through the GitHub API — upload
+# this file via the GitHub website (repo → .github/workflows/ → Add file).
+# The GitHub connector's push-files fails with 403 on workflow paths.
+
+# Sundays 18:00 UTC (23:30 IST): read the last 7 days of performance
+# (YouTube stats + FB/IG insights, all free APIs), write it back onto
+# the published topics, adjust similar topics' scores, and refresh
+# video/strategy.md. Comments are read, never replied to.
+on:
+  schedule:
+    - cron: "0 18 * * 0"   # Sundays 18:00 UTC = 23:30 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: knowledge-dose-weekly-learning
+  cancel-in-progress: false
+
+jobs:
+  learn:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python deps
+        run: pip install -q -r video/requirements.txt
+
+      - name: Analytics — last 7 days (free APIs only, best-effort)
+        working-directory: video
+        env:
+          META_SYSTEM_USER_TOKEN: ${{ secrets.META_SYSTEM_USER_TOKEN }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: python scripts/analytics.py --since-days 7
+
+      - name: Daily report section
+        working-directory: video
+        run: |
+          TODAY=$(TZ=Asia/Kolkata date +%F)
+          python scripts/daily_report.py --date "$TODAY" \
+            --section "Weekly learning" \
+            --text "Analytics ran for the last 7 days (see video/strategy.md for best/worst categories, hooks and comment-derived ideas)."
+
+      - name: Save strategy + topic DB updates
+        run: |
+          git config user.name "knowledge-dose-bot"
+          git config user.email "actions@github.com"
+          git add video/strategy.md video/topics_db.json content/reports/
+          if git diff --cached --quiet; then
+            echo "nothing new to commit"
+            exit 0
+          fi
+          git commit -m "chore: weekly learning + strategy update [skip ci]"
+          git push || (git pull --rebase origin main && git push) || {
+            echo "ERROR: push failed even after rebase — strategy update is NOT saved. It will be rebuilt next Sunday."
+            exit 1
+          }

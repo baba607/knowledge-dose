@@ -1,0 +1,88 @@
+name: Knowledge Dose — Nightly Research & Queue
+
+# NOTE: workflow files CANNOT be pushed through the GitHub API — upload
+# this file via the GitHub website (repo → .github/workflows/ → Add file).
+# The GitHub connector's push-files fails with 403 on workflow paths.
+
+# The LIFETIME AUTONOMOUS CONTENT CYCLE's nightly job. Every night:
+#   research (20-50 topics, free sources) -> verify -> select tomorrow's
+#   2 videos (rolling 40/25/20/15 balance, never a fixed calendar) ->
+#   draft their scripts (Gemini, Groq backup, verify.py QC) ->
+#   commit topics_db.json + queue.json + drafts.json + daily report.
+# This job NEVER publishes. The daily-video job reads queue.json.
+# Replaces script-drafts.yml (delete that file — same job, new name).
+on:
+  schedule:
+    - cron: "30 17 * * *"   # 23:00 IST — kal ki queue banane ka time
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: knowledge-dose-research
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python deps
+        run: pip install -q -r video/requirements.txt
+
+      - name: Test gate (offline unit tests — fail here, nothing is queued)
+        working-directory: video
+        run: |
+          python -m unittest discover -s tests -v
+          python tests/test_preflight.py
+
+      - name: Research — discover 20-50 topics (free sources, evergreen fallback)
+        working-directory: video
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: python scripts/research.py --out topics_db.json --max 50
+
+      - name: Select tomorrow's 2 videos (rolling balance + verify gate)
+        working-directory: video
+        run: |
+          TOMORROW=$(TZ=Asia/Kolkata date -d 'tomorrow' +%F)
+          echo "tomorrow=$TOMORROW" >> "$GITHUB_ENV"
+          python scripts/select_topics.py --date "$TOMORROW"
+
+      - name: Draft scripts for the queued topics (Gemini, verify.py QC)
+        working-directory: video
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: python scripts/gen_scripts.py --from-queue
+
+      - name: Daily report section
+        working-directory: video
+        run: |
+          TODAY=$(TZ=Asia/Kolkata date +%F)
+          python scripts/daily_report.py --date "$TODAY" \
+            --section "Research job" \
+            --text "Nightly research + selection + script drafts done for queue date $tomorrow (see Research / Selection sections above for counts and scores)."
+
+      - name: Save research + queue + drafts + report
+        run: |
+          git config user.name "knowledge-dose-bot"
+          git config user.email "actions@github.com"
+          git add video/topics_db.json video/queue.json video/drafts.json content/reports/
+          if git diff --cached --quiet; then
+            echo "nothing new to commit"
+            exit 0
+          fi
+          git commit -m "chore: nightly research + queue for $tomorrow [skip ci]"
+          git push || (git pull --rebase origin main && git push) || {
+            echo "ERROR: push failed even after rebase — queue for $tomorrow is NOT saved. Tomorrow's daily-video runs fall back to the topics.json rotation (evergreen failover). The next nightly research run retries."
+            exit 1
+          }
