@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-02",
+  "video1": {
+    "topic_id": "diabetes-early-signs",
+    "category": "health",
+    "slot": "morning",
+    "score": 6.57
+  },
+  "video2": {
+    "topic_id": "upi-fraud-se-bachein",
+    "category": "tech",
+    "slot": "evening",
+    "score": 7.0
+  },
+  "same_category_exception": null
+}
