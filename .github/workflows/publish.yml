@@ -1,0 +1,109 @@
+name: Publish
+
+# Manual publishing to the Knowledge Dose Facebook Page, Instagram account
+# and YouTube channel. Free-tier friendly: ubuntu-latest only, no paid
+# actions, no self-hosted runners.
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Where to publish"
+        required: true
+        default: "facebook"
+        type: choice
+        options:
+          - facebook
+          - instagram
+          - youtube
+          - all
+      caption:
+        description: "Caption / title text (also used as the video title for YouTube)"
+        required: true
+        type: string
+      image_url:
+        description: "Public HTTPS URL of the image (Facebook photo and Instagram)"
+        required: false
+        type: string
+      image_path:
+        description: "Image file path in the repo (Facebook photo only, e.g. content/photo.jpg)"
+        required: false
+        type: string
+      video_path:
+        description: "Video file path in the repo (YouTube only, e.g. content/video.mp4)"
+        required: false
+        type: string
+      description:
+        description: "YouTube video description (YouTube only)"
+        required: false
+        type: string
+      tags:
+        description: "YouTube tags, comma-separated (YouTube only)"
+        required: false
+        type: string
+      privacy:
+        description: "YouTube privacyStatus"
+        required: false
+        default: "unlisted"
+        type: choice
+        options:
+          - unlisted
+          - public
+          - private
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Publish to Facebook Page
+        if: inputs.platform == 'facebook' || inputs.platform == 'all'
+        env:
+          META_SYSTEM_USER_TOKEN: ${{ secrets.META_SYSTEM_USER_TOKEN }}
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+        run: |
+          if [ -n "${{ inputs.image_path }}" ]; then
+            python scripts/fb_publish.py --image "${{ inputs.image_path }}" --caption "${{ inputs.caption }}"
+          else
+            python scripts/fb_publish.py --caption "${{ inputs.caption }}"
+          fi
+
+      - name: Publish to Instagram
+        if: inputs.platform == 'instagram' || inputs.platform == 'all'
+        env:
+          META_SYSTEM_USER_TOKEN: ${{ secrets.META_SYSTEM_USER_TOKEN }}
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+        run: |
+          if [ -z "${{ inputs.image_url }}" ]; then
+            echo "ERROR: image_url is required for Instagram (public HTTPS URL)." >&2
+            exit 1
+          fi
+          python scripts/ig_publish.py --image-url "${{ inputs.image_url }}" --caption "${{ inputs.caption }}"
+
+      - name: Upload to YouTube
+        if: inputs.platform == 'youtube' || inputs.platform == 'all'
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          YOUTUBE_CHANNEL_ID: ${{ secrets.YOUTUBE_CHANNEL_ID }}
+        run: |
+          if [ -z "${{ inputs.video_path }}" ]; then
+            echo "ERROR: video_path is required for YouTube." >&2
+            exit 1
+          fi
+          python scripts/yt_upload.py --video "${{ inputs.video_path }}" \
+            --title "${{ inputs.caption }}" \
+            --description "${{ inputs.description }}" \
+            --tags "${{ inputs.tags }}" \
+            --privacy "${{ inputs.privacy }}"
