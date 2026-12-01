@@ -68,6 +68,7 @@ jobs:
           python scripts/select_topics.py --date "$TOMORROW"
 
       - name: Draft scripts for the queued topics (Gemini, verify.py QC)
+        id: draft
         working-directory: video
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -75,14 +76,33 @@ jobs:
         run: python scripts/gen_scripts.py --from-queue
 
       - name: Daily report section
+        # if: always() — 2026-12-01 run #2: the draft step failed (Gemini
+        # 503) and this step was skipped, so the night left NO record.
+        # The report must say what happened, success OR failure.
+        if: always()
         working-directory: video
         run: |
           TODAY=$(TZ=Asia/Kolkata date +%F)
-          python scripts/daily_report.py --date "$TODAY" \
-            --section "Research job" \
-            --text "Nightly research + selection + script drafts done for queue date $tomorrow (see Research / Selection sections above for counts and scores)."
+          if [ "${{ steps.draft.outcome }}" = "failure" ]; then
+            python scripts/daily_report.py --date "$TODAY" \
+              --section "Research job" \
+              --text "Nightly research + selection done for queue date ${tomorrow:-unknown}, but script drafts FAILED (draft step outcome: ${{ steps.draft.outcome }} — see the run log; drafts 0/2). Queue + DB saved anyway; the daily-video run will fall back to the evergreen topics.json bank for script-less queue topics."
+          else
+            python scripts/daily_report.py --date "$TODAY" \
+              --section "Research job" \
+              --text "Nightly research + selection + script drafts done for queue date $tomorrow (see Research / Selection sections above for counts and scores)."
+          fi
 
       - name: Save research + queue + drafts + report
+        # if: always() — 2026-12-01 run #2: the draft step failed and
+        # this step was skipped, so 50 freshly researched topics and
+        # the night's selection were LOST (runner disk is ephemeral).
+        # Research + queue must be saved even when drafting fails; the
+        # commit message says so plainly. (If the test gate failed,
+        # nothing changed, so this exits at "nothing new to commit".)
+        # A failed draft step still fails the job overall — this step
+        # only saves the work, it never masks the failure.
+        if: always()
         run: |
           git config user.name "knowledge-dose-bot"
           git config user.email "actions@github.com"
@@ -91,7 +111,11 @@ jobs:
             echo "nothing new to commit"
             exit 0
           fi
-          git commit -m "chore: nightly research + queue for $tomorrow [skip ci]"
+          if [ "${{ steps.draft.outcome }}" = "failure" ]; then
+            git commit -m "chore: nightly research + queue for ${tomorrow:-unknown} [skip ci] (drafts FAILED — retry at build time)"
+          else
+            git commit -m "chore: nightly research + queue for $tomorrow [skip ci]"
+          fi
           git push || (git pull --rebase origin main && git push) || {
             echo "ERROR: push failed even after rebase — queue for $tomorrow is NOT saved. Tomorrow's daily-video runs fall back to the topics.json rotation (evergreen failover). The next nightly research run retries."
             exit 1
