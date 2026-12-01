@@ -61,11 +61,18 @@ jobs:
         run: python scripts/research.py --out topics_db.json --max 50
 
       - name: Select tomorrow's 2 videos (rolling balance + verify gate)
+        # --date auto: GitHub often fires this 23:00 IST job after
+        # midnight (2026-12-02 it fired 00:45 IST and queued Dec 3,
+        # so the Dec 2 morning run fell back to the topics.json bank).
+        # Before 04:00 IST the queue is for TODAY (the videos are
+        # still due today); otherwise TOMORROW. TARGET is computed
+        # once here (same rule as --date auto) and reused for the
+        # commit message below.
         working-directory: video
         run: |
-          TOMORROW=$(TZ=Asia/Kolkata date -d 'tomorrow' +%F)
-          echo "tomorrow=$TOMORROW" >> "$GITHUB_ENV"
-          python scripts/select_topics.py --date "$TOMORROW"
+          TARGET=$(python3 -c "import sys; sys.path.insert(0, 'scripts'); from select_topics import target_date; print(target_date())")
+          echo "tomorrow=$TARGET" >> "$GITHUB_ENV"
+          python scripts/select_topics.py --date auto
 
       - name: Draft scripts for the queued topics (Gemini, verify.py QC)
         id: draft

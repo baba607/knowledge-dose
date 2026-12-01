@@ -155,7 +155,12 @@ jobs:
           retention-days: 7
 
       - name: Save rotation state + topic DB + daily report
-        if: ${{ inputs.dry_run != true && inputs.skip_state_save != true && steps.guard.outputs.skip != 'true' }}
+        # if: always() — 2026-12-01/02 both daily-video runs failed on
+        # Instagram only (FB+YT posted) and this step was skipped, so
+        # video/state.json on GitHub stayed EMPTY even though videos
+        # were live. The state must be saved on partial failure too;
+        # the exclusions below still apply (dry-run / skip / guard).
+        if: ${{ always() && inputs.dry_run != true && inputs.skip_state_save != true && steps.guard.outputs.skip != 'true' }}
         run: |
           git config user.name "knowledge-dose-bot"
           git config user.email "actions@github.com"
