@@ -421,5 +421,95 @@ class TestVaultFlow(Base):
         self.assertTrue(os.path.exists(os.path.join(_vault_dir, "t1.mp4")))
 
 
+class TestVaultOnly(Base):
+    """--vault-only: retry the vault for the slot and stop — never build
+    a new video. 2026-12-02: shahad's Instagram retry needed a manual
+    dispatch, but a normal morning run would publish a SECOND morning
+    video (honey was already live on FB/YT)."""
+
+    def _write_inputs(self):
+        with open(os.path.join(self.root, "topics.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump({"topics": []}, f)
+        with open(os.path.join(self.root, "state.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump({"posted": {}}, f)
+
+    def _seed_vault(self, entry_dict):
+        src = os.path.join(self.root, "seed.mp4")
+        with open(src, "wb") as f:
+            f.write(b"V")
+        _v_put("t1", src)
+        _v_save({"pending": {"t1": entry_dict}, "done": {},
+                 "quarantined": {}, "yt_backlog": {}})
+
+    def _run_main_vault_only(self, slot="morning"):
+        old_argv = sys.argv
+        sys.argv = ["run.py", "--slot", slot, "--vault-only"]
+        try:
+            return run.main()
+        finally:
+            sys.argv = old_argv
+
+    def _no_build(self):
+        """make_video.build must never run in vault-only mode."""
+        orig = run.make_video.build
+
+        def _boom(*a, **k):
+            raise AssertionError(
+                "make_video.build called in vault-only mode")
+
+        run.make_video.build = _boom
+        return orig
+
+    def test_retry_fails_then_succeeds_builds_nothing(self):
+        globals()["FB_SOURCE_URL"] = None
+        self._write_inputs()
+        e = entry("t1", attempts=0)
+        e["platforms"]["facebook"] = {"status": "done", "id": "fb-1",
+                                      "error": None}
+        e["platforms"]["youtube"] = {"status": "done", "id": "yt-1",
+                                     "error": None}
+        self._seed_vault(e)
+        orig = self._no_build()
+        try:
+            FAIL.add("instagram")
+            rc = self._run_main_vault_only()
+            self.assertEqual(rc, 1)
+            self.assertNotIn(("build", "t1"), CALLS)
+            m = _v_load()
+            self.assertIn("t1", m["pending"])
+            self.assertEqual(m["pending"]["t1"]["attempts"], 1)
+            FAIL.clear()
+            rc = self._run_main_vault_only()
+            self.assertEqual(rc, 0)
+            self.assertNotIn(("build", "t1"), CALLS)
+            m = _v_load()
+            self.assertEqual(m["pending"], {})
+            self.assertIn("t1", m["done"])
+            state = json.load(open(os.path.join(self.root, "state.json")))
+            self.assertIn("t1", state["posted"])
+            self.assertEqual(state["posted"]["t1"]["results"]["instagram"],
+                             "ig-1")
+        finally:
+            run.make_video.build = orig
+
+    def test_stuck_returns_1_builds_nothing(self):
+        globals()["FB_SOURCE_URL"] = None
+        self._write_inputs()
+        self._seed_vault(entry("t1", attempts=0))
+        orig = self._no_build()
+        try:
+            FAIL.update(run.PLATFORMS)
+            rc = self._run_main_vault_only()
+            self.assertEqual(rc, 1)
+            self.assertNotIn(("build", "t1"), CALLS)
+            m = _v_load()
+            self.assertIn("t1", m["pending"])
+            self.assertEqual(m["pending"]["t1"]["attempts"], 1)
+        finally:
+            run.make_video.build = orig
+
+
 if __name__ == "__main__":
     unittest.main()
