@@ -1,0 +1,42 @@
+{
+    "tracks": [
+        {
+            "credit": "\"Limit 70\" by Kevin MacLeod (CC0)",
+            "file": "music/limit_70.ogg.b64",
+            "name": "Limit 70",
+            "slots": [
+                "morning",
+                "evening"
+            ],
+            "url": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Limit%2070.mp3"
+        },
+        {
+            "credit": "\"Dark Ambient\" — FreePD (CC0 / Public Domain)",
+            "file": "music/dark_ambient_cc0.ogg.b64",
+            "name": "Dark Ambient (CC0)",
+            "slots": [
+                "evening"
+            ],
+            "url": "https://archive.org/download/freepd/Page2/Dark%20Ambient.mp3"
+        },
+        {
+            "credit": "\"Ancient Power Of Serpents\" — FreePD (CC0 / Public Domain)",
+            "file": "music/ancient_serpents_cc0.ogg.b64",
+            "name": "Ancient Power Of Serpents (CC0)",
+            "slots": [
+                "morning",
+                "evening"
+            ],
+            "url": "https://archive.org/download/freepd/Page2/Ancient%20Power%20Of%20Serpents.mp3"
+        },
+        {
+            "credit": "\"Island Mystery\" — FreePD (CC0 / Public Domain)",
+            "file": "music/island_mystery_cc0.ogg.b64",
+            "name": "Island Mystery (CC0)",
+            "slots": [
+                "evening"
+            ],
+            "url": "https://archive.org/download/freepd/Page2/Island%20Mystery.mp3"
+        }
+    ]
+}
