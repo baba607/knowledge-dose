@@ -9,5 +9,12 @@ google-auth-oauthlib>=1.2.0
 google-auth-httplib2>=0.2.0
 edge-tts>=6.1.0
 faster-whisper>=1.0.0
+# av PINNED to 15.1.0: faster-whisper 1.2.1 calls av.open(...,
+# metadata_errors="ignore") — av 19.0.2 removed that parameter, so word
+# captions fail and the build falls back to sentence captions. av 15.1.0
+# still has it (verified locally 2026-12-01: 171/171 words aligned).
+# av 14.4.0 has no cp312 wheel (build fails). Do NOT unpin without
+# re-running transcribe_words on a built voice.mp3 first.
+av==15.1.0
 kokoro-onnx>=0.6.1
 soundfile>=0.14.0
