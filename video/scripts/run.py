@@ -551,6 +551,10 @@ def main():
                     help="take today's topic from queue.json (autonomous "
                     "cycle); if the queue is missing/stale/script-less, "
                     "fall back to the topics.json rotation")
+    ap.add_argument("--vault-only", action="store_true",
+                    help="only retry this slot's vault entries; never build "
+                    "a new video (manual Instagram retry without a "
+                    "second video for the slot)")
     args = ap.parse_args()
 
     topics = load("topics.json")
@@ -626,6 +630,14 @@ def main():
         print(f"ERROR: {stuck} pending video(s) for slot={args.slot} still "
               "incomplete — not building a new one until the queue clears.")
         return 1
+    if args.vault_only:
+        # Manual retry mode (2026-12-02: shahad's Instagram retry): the
+        # vault is clear — stop here, never build a new video for the
+        # slot. A normal run would publish a SECOND video for the slot
+        # today (the morning video is already live on FB/YT).
+        print(f"vault-only: vault cleared for slot={args.slot} — no new "
+              "video built.")
+        return 0
     posted_ids = (set(state.get("posted", {})) | set(manifest["done"])
                   | set(manifest["quarantined"]) | set(manifest["yt_backlog"]))
 
