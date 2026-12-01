@@ -1,0 +1,13 @@
+# Knowledge Dose video pipeline — full dependency list.
+# Install with: pip install -r video/requirements.txt
+# (This is a superset of the repo-root requirements.txt: it includes
+# the publish scripts' deps plus everything the video pipeline needs.)
+requests>=2.31.0
+google-api-python-client>=2.110.0
+google-auth>=2.23.0
+google-auth-oauthlib>=1.2.0
+google-auth-httplib2>=0.2.0
+edge-tts>=6.1.0
+faster-whisper>=1.0.0
+kokoro-onnx>=0.6.1
+soundfile>=0.14.0
