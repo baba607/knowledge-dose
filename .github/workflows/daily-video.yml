@@ -141,7 +141,10 @@ jobs:
         run: |
           DRY=""
           if [ "${{ inputs.dry_run }}" = "true" ]; then DRY="--dry-run"; fi
-          python scripts/run.py --slot "${{ steps.slot.outputs.slot }}" $DRY
+          # --from-queue: today's topic comes from queue.json (autonomous
+          # cycle). Queue missing/stale/script-less -> run.py falls back
+          # to the topics.json rotation (evergreen failover) and logs it.
+          python scripts/run.py --slot "${{ steps.slot.outputs.slot }}" --from-queue $DRY
 
       - name: Upload built video (taaki video download karke dekhi ja sake)
         if: ${{ steps.guard.outputs.skip != 'true' }}
@@ -151,14 +154,21 @@ jobs:
           path: video/build/
           retention-days: 7
 
-      - name: Save rotation state (kaunsa topic post ho gaya)
+      - name: Save rotation state + topic DB + daily report
         if: ${{ inputs.dry_run != true && inputs.skip_state_save != true && steps.guard.outputs.skip != 'true' }}
         run: |
           git config user.name "knowledge-dose-bot"
           git config user.email "actions@github.com"
-          git add video/state.json
-          git diff --cached --quiet || git commit -m "chore: video rotation state update [skip ci]"
-          git push
+          git add video/state.json video/topics_db.json content/reports/
+          if git diff --cached --quiet; then
+            echo "nothing new to commit"
+            exit 0
+          fi
+          git commit -m "chore: video rotation state update [skip ci]"
+          git push || (git pull --rebase origin main && git push) || {
+            echo "ERROR: push failed even after rebase — state/topics_db update is NOT saved. The video itself is published; the next run will re-sync from state.json."
+            exit 1
+          }
 
       - name: Run summary (posted / pending / quarantined / topic bank)
         if: always()
