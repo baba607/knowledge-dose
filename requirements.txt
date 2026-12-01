@@ -2,3 +2,10 @@ requests>=2.31.0
 google-api-python-client>=2.110.0
 google-auth-oauthlib>=1.2.0
 google-auth-httplib2>=0.2.0
+
+# Video pipeline deps (video/requirements.txt has the full list):
+edge-tts>=6.1.0
+google-auth>=2.23.0
+faster-whisper>=1.0.0
+kokoro-onnx>=0.6.1
+soundfile>=0.14.0
