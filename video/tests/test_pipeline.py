@@ -20,6 +20,8 @@ SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, SCRIPTS)
 
 CALLS = []
+RELEASE_CALLS = []  # ("create", path) / ("delete", release_id, tag)
+FB_SOURCE_URL = None  # tests set this; the publish_fb stub returns it
 FAIL = set()
 FAIL_COMMENTS = set()
 
@@ -50,11 +52,21 @@ def _pub(platform, pid):
     return f
 
 
+def _rel_create(p):
+    RELEASE_CALLS.append(("create", p))
+    return (1, "tag", "http://x/v.mp4")
+
+
+def _rel_delete(rid, tag):
+    RELEASE_CALLS.append(("delete", rid, tag))
+
+
 _mkmod("make_video", build=_build)
 _mkmod("gh_release",
-       create_public_copy=lambda p: (1, "tag", "http://x/v.mp4"),
-       delete_public_copy=lambda rid, tag: None)
-_mkmod("publish_fb", publish=_pub("facebook", "fb-1"))
+       create_public_copy=_rel_create,
+       delete_public_copy=_rel_delete)
+_mkmod("publish_fb", publish=_pub("facebook", "fb-1"),
+       video_source_url=lambda vid: FB_SOURCE_URL)
 _mkmod("publish_ig", publish=_pub("instagram", "ig-1"))
 _mkmod("publish_yt", publish=_pub("youtube", "yt-1"))
 _mkmod("preflight", check_all=lambda: [(p, True, "ok") for p in
@@ -141,6 +153,7 @@ def entry(tid, slot="morning", attempts=0):
 class Base(unittest.TestCase):
     def setUp(self):
         CALLS.clear()
+        RELEASE_CALLS.clear()
         FAIL.clear()
         FAIL_COMMENTS.clear()
         self.root = tempfile.mkdtemp(prefix="rb-root-")
@@ -270,6 +283,83 @@ class TestPublishEntry(Base):
         ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
         self.assertTrue(ok)
         self.assertEqual(CALLS, [("instagram",)])
+
+
+class TestIgFlow(Base):
+    """ig_flow: prefer the Facebook video's own direct source URL;
+    only fall back to a temp GitHub release when it cannot be
+    resolved. 2026-12-01/02: the temp release lives in a PRIVATE repo,
+    so its asset URLs 404 for Meta's anonymous fetch and Instagram
+    container processing failed with 2207076 on both runs (bermuda +
+    shahad) while Facebook and YouTube succeeded."""
+
+    FB_URL = ("https://video.xx.fbcdn.net/v/t42.1790-2/123456.mp4"
+              "?oh=abc&oe=def")
+
+    def setUp(self):
+        super().setUp()
+        self.ig_urls = []
+        self._orig_ig_publish = run.publish_ig.publish
+
+        def rec(url, caption):
+            self.ig_urls.append(url)
+            return self._orig_ig_publish(url, caption)
+
+        run.publish_ig.publish = rec
+        self.addCleanup(setattr, run.publish_ig, "publish",
+                        self._orig_ig_publish)
+        self.addCleanup(self._reset_fb_source)
+
+    @staticmethod
+    def _reset_fb_source():
+        global FB_SOURCE_URL
+        FB_SOURCE_URL = None
+
+    def _fb_done_entry(self):
+        e = entry("t1")
+        e["platforms"]["facebook"] = {"status": "done", "id": "fb-1",
+                                      "error": None}
+        return e
+
+    def test_fb_source_url_used_no_release_created(self):
+        global FB_SOURCE_URL
+        FB_SOURCE_URL = self.FB_URL
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.ig_urls, [self.FB_URL])
+        self.assertEqual(RELEASE_CALLS, [])  # no temp release at all
+        self.assertEqual(e["platforms"]["instagram"]["status"], "done")
+
+    def test_fallback_to_release_when_source_unresolvable(self):
+        # FB_SOURCE_URL stays None: the helper returns None.
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.ig_urls, ["http://x/v.mp4"])
+        self.assertIn(("create", "/nonexistent.mp4"), RELEASE_CALLS)
+        self.assertEqual(e["platforms"]["instagram"]["status"], "done")
+
+    def test_fallback_release_deleted_after_publish(self):
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(RELEASE_CALLS,
+                         [("create", "/nonexistent.mp4"),
+                          ("delete", 1, "tag")])
+
+    def test_facebook_not_done_uses_release_path(self):
+        # Facebook itself failed this run: no FB video ID to resolve,
+        # so the release path is used directly (helper never consulted).
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = entry("t1")  # facebook pending
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.ig_urls, ["http://x/v.mp4"])
+        self.assertIn(("create", "/nonexistent.mp4"), RELEASE_CALLS)
 
 
 class TestVaultFlow(Base):

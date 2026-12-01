@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from unittest import mock
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -93,6 +94,60 @@ class TestScoring(unittest.TestCase):
             + 0.10 * 5 + 0.08 * 5 + 0.07 * 5
             + 0.05 * (10 * 0.15) + 0.05 * 5 + 0.03 * 7, 2)
         self.assertEqual(got, expected)
+
+
+class TestTargetDate(unittest.TestCase):
+    """target_date(): the research job is scheduled 23:00 IST but
+    GitHub often fires it after midnight (2026-12-02: 00:45 IST).
+    Before 04:00 IST the queue is for TODAY (videos still due
+    today); from 04:00 on it is for TOMORROW."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "topics_db.json")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_late_evening_targets_tomorrow(self):
+        now = datetime(2026, 12, 1, 23, 30, tzinfo=st.IST)
+        self.assertEqual(st.target_date(now), "2026-12-02")
+
+    def test_after_midnight_targets_today(self):
+        now = datetime(2026, 12, 2, 0, 45, tzinfo=st.IST)
+        self.assertEqual(st.target_date(now), "2026-12-02")
+
+    def test_0359_targets_today(self):
+        now = datetime(2026, 12, 2, 3, 59, tzinfo=st.IST)
+        self.assertEqual(st.target_date(now), "2026-12-02")
+
+    def test_0400_targets_tomorrow(self):
+        now = datetime(2026, 12, 2, 4, 0, tzinfo=st.IST)
+        self.assertEqual(st.target_date(now), "2026-12-03")
+
+    def test_noon_targets_tomorrow(self):
+        now = datetime(2026, 12, 2, 12, 0, tzinfo=st.IST)
+        self.assertEqual(st.target_date(now), "2026-12-03")
+
+    def test_cli_auto_wires_target_date(self):
+        db = make_db(self.path, [
+            mk_topic("f1", "Shahad kabhi kharab nahi",
+                     accuracy_confidence=0.95, trend_score=8,
+                     viral_potential=8),
+            mk_topic("t1", "UPI fraud se kaise bachein", category="tech",
+                     accuracy_confidence=0.9, trend_score=7,
+                     viral_potential=7, practical_value=7),
+        ])
+        queue_path = os.path.join(self.tmp.name, "queue.json")
+        with mock.patch.object(st, "_report"), \
+                mock.patch.object(st, "target_date",
+                                  return_value="2026-12-03"):
+            rc = st.main(["--date", "auto", "--db", self.path,
+                          "--queue", queue_path])
+        self.assertEqual(rc, 0)
+        with open(queue_path, encoding="utf-8") as f:
+            queue = json.load(f)
+        self.assertEqual(queue["date"], "2026-12-03")
 
 
 class TestSelectionRules(unittest.TestCase):
