@@ -1,16 +1,16 @@
 {
   "date": "2026-12-02",
   "video1": {
-    "topic_id": "diabetes-early-signs",
+    "topic_id": "heart-attack-warning-signs",
     "category": "health",
     "slot": "morning",
-    "score": 6.57
+    "score": 6.67
   },
   "video2": {
-    "topic_id": "upi-fraud-se-bachein",
+    "topic_id": "ai-free-tools-photo-video",
     "category": "tech",
     "slot": "evening",
-    "score": 7.0
+    "score": 7.07
   },
   "same_category_exception": null
 }
