@@ -31,6 +31,10 @@ on:
         description: "State save mat karo (test run ke liye)"
         type: boolean
         default: false
+      vault_only:
+        description: "Sirf vault retry karo, nayi video mat banao (Instagram retry ke liye)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -141,13 +145,20 @@ jobs:
         run: |
           DRY=""
           if [ "${{ inputs.dry_run }}" = "true" ]; then DRY="--dry-run"; fi
+          VO=""
+          if [ "${{ inputs.vault_only }}" = "true" ]; then VO="--vault-only"; fi
           # --from-queue: today's topic comes from queue.json (autonomous
           # cycle). Queue missing/stale/script-less -> run.py falls back
           # to the topics.json rotation (evergreen failover) and logs it.
-          python scripts/run.py --slot "${{ steps.slot.outputs.slot }}" --from-queue $DRY
+          # --vault-only: only retry the vault for the slot, never build
+          # a new video (manual Instagram retry — a normal run would
+          # publish a second video for the slot today).
+          python scripts/run.py --slot "${{ steps.slot.outputs.slot }}" --from-queue $DRY $VO
 
       - name: Upload built video (taaki video download karke dekhi ja sake)
-        if: ${{ steps.guard.outputs.skip != 'true' }}
+        # vault_only runs build nothing — there is no video/build/ to
+        # upload, and upload-artifact fails on a missing path.
+        if: ${{ steps.guard.outputs.skip != 'true' && inputs.vault_only != true }}
         uses: actions/upload-artifact@v4
         with:
           name: video-${{ steps.slot.outputs.slot }}
