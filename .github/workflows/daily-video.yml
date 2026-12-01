@@ -143,6 +143,14 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then DRY="--dry-run"; fi
           python scripts/run.py --slot "${{ steps.slot.outputs.slot }}" $DRY
 
+      - name: Upload built video (taaki video download karke dekhi ja sake)
+        if: ${{ steps.guard.outputs.skip != 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ steps.slot.outputs.slot }}
+          path: video/build/
+          retention-days: 7
+
       - name: Save rotation state (kaunsa topic post ho gaya)
         if: ${{ inputs.dry_run != true && inputs.skip_state_save != true && steps.guard.outputs.skip != 'true' }}
         run: |
