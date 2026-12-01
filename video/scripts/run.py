@@ -185,6 +185,23 @@ def publish_entry(manifest, topic_id, entry, video_path):
     manifest_saved = True
 
     def ig_flow():
+        # Instagram needs a PUBLIC video URL (Meta's servers fetch it).
+        # First try the Facebook video's own direct source URL: the run
+        # publishes to Facebook first, so its video ID is already in the
+        # entry (including on vault retries, where Facebook is done from
+        # an earlier run). A temp release in this PRIVATE repo is NOT
+        # public — its asset URLs 404 for anonymous fetches, which is
+        # why Instagram container processing failed with 2207076 on
+        # 2026-12-01/02 (bermuda + shahad: FB and YT fine, IG failed).
+        # Only if the FB source cannot be resolved do we fall back to
+        # the temp-release URL path (unchanged, cleanup included).
+        fb = entry["platforms"].get("facebook") or {}
+        if fb.get("status") == "done" and fb.get("id"):
+            fb_url = publish_fb.video_source_url(fb["id"])
+            if fb_url:
+                print("ig url: fb-source")
+                return publish_ig.publish(fb_url, entry["caption"])
+        print("ig url: release")
         rid, tag, url = gh_release.create_public_copy(video_path)
         try:
             return publish_ig.publish(url, entry["caption"])

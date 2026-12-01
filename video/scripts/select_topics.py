@@ -36,6 +36,21 @@ _LAST_SELECTION = {"date": None, "video1": None, "video2": None,
                    "same_category_exception": None}
 
 
+def target_date(now=None):
+    """Queue date for a research run starting at `now` (IST).
+    The job is scheduled 23:00 IST but GitHub often fires it after
+    midnight — 2026-12-02 it fired 00:45 IST, computed TOMORROW as
+    Dec 3, and overwrote queue.json with a Dec 3 queue, so the Dec 2
+    morning run saw a stale queue and fell back to the topics.json
+    bank instead of the drafted heart-attack video. Rule: before
+    04:00 IST the queue is for TODAY (the videos are still due
+    today); from 04:00 on it is for TOMORROW."""
+    now = now or datetime.now(IST)
+    if now.hour < 4:
+        return now.date().isoformat()
+    return (now.date() + timedelta(days=1)).isoformat()
+
+
 def _clamp(value, low=0.0, high=10.0):
     return max(low, min(high, float(value)))
 
@@ -246,7 +261,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Select tomorrow's "
                                                  "2 Knowledge Dose topics.")
     parser.add_argument("--date", default=None,
-                        help="Queue date YYYY-MM-DD (default: tomorrow IST)")
+                        help="Queue date YYYY-MM-DD, or 'auto' (before "
+                        "04:00 IST: today, otherwise tomorrow IST; "
+                        "default: tomorrow IST)")
     parser.add_argument("--db", default="topics_db.json",
                         help="Topic DB path (default: topics_db.json)")
     parser.add_argument("--queue", default="queue.json",
@@ -254,7 +271,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     date_str = args.date
-    if not date_str:
+    if date_str == "auto":
+        date_str = target_date()
+    elif not date_str:
         date_str = (datetime.now(IST) + timedelta(days=1)).date().isoformat()
 
     db_path = args.db if os.path.isabs(args.db) else os.path.join(ROOT,
