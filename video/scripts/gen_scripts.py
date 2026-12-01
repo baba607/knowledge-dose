@@ -13,10 +13,99 @@ import json
 import os
 import re
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API = "https://generativelanguage.googleapis.com/v1beta/models"
 PER_SLOT = 2
+
+# Controlled retries for transient AI failures (429/500/502/503/504).
+# 2026-12-01: the research run lost BOTH drafts to a Gemini 503
+# ("model is overloaded") because each model was tried exactly once.
+# Retry the SAME model with exponential backoff, honoring Retry-After
+# when the API gives one; then move to the next model. Permanent
+# errors (400/401/403/404, bad JSON, missing fields) fail fast —
+# waiting never helps them.
+RETRYABLE_STATUS = (429, 500, 502, 503, 504)
+MAX_ATTEMPTS_PER_MODEL = 3
+RETRY_BASE_WAIT = 10.0    # seconds; doubled after each failed attempt
+RETRY_MAX_WAIT = 120.0    # cap on any single wait
+REQUEST_TIMEOUT = 60      # seconds per attempt (was 90)
+# Per-topic wall-clock budget for ALL retries (both providers): one
+# overloaded provider must not eat the whole draft step. 2 topics at
+# ~3 min each keeps the draft step under ~8 minutes worst case
+# (a single in-flight request may run up to one timeout past it).
+TOPIC_RETRY_BUDGET = 180.0
+
+
+def _retry_after_seconds(exc):
+    """Seconds the API asks us to wait, or None. Checks the Retry-After
+    header first, then a retry_after / retryDelay field in the JSON
+    error body (Gemini 503s carry retryDelay in error.details)."""
+    resp = getattr(exc, "response", None)
+    if resp is None:
+        return None
+    try:
+        ra = resp.headers.get("Retry-After")
+        if ra:
+            return float(ra)
+    except Exception:
+        pass
+    try:
+        body = resp.json()
+    except Exception:
+        return None
+    try:
+        err = (body or {}).get("error") or {}
+        for key in ("retry_after", "retryAfter"):
+            if key in err:
+                return float(err[key])
+        for d in err.get("details") or []:
+            if isinstance(d, dict) and "retryDelay" in d:
+                return float(str(d["retryDelay"]).rstrip("s"))
+    except Exception:
+        pass
+    return None
+
+
+def _call_with_retries(provider, model, do_call, deadline=None):
+    """Run do_call() until it returns, retrying transient HTTP
+    429/500/502/503/504 with exponential backoff. Raises the last
+    exception after MAX_ATTEMPTS_PER_MODEL tries, or when the
+    per-topic deadline passes. Every retry + wait is printed; the
+    final failure is printed by the caller (one line per model)."""
+    last = None
+    wait = RETRY_BASE_WAIT
+    for attempt in range(1, MAX_ATTEMPTS_PER_MODEL + 1):
+        try:
+            return do_call()
+        except Exception as e:
+            last = e
+            resp = getattr(e, "response", None)
+            status = getattr(resp, "status_code", None)
+            if status not in RETRYABLE_STATUS:
+                raise
+            if attempt >= MAX_ATTEMPTS_PER_MODEL:
+                raise
+            if deadline is not None and time.monotonic() >= deadline:
+                print(f"gen_scripts: {provider} model {model}: per-topic "
+                      f"retry budget used up — giving up on this model")
+                raise
+            ra = _retry_after_seconds(e)
+            sleep = (min(ra, RETRY_MAX_WAIT) if ra is not None
+                     else min(wait, RETRY_MAX_WAIT))
+            wait = min(wait * 2, RETRY_MAX_WAIT)
+            if deadline is not None:
+                sleep = min(sleep, max(0.0, deadline - time.monotonic()))
+                if sleep <= 0:
+                    print(f"gen_scripts: {provider} model {model}: "
+                          f"per-topic retry budget used up — giving up")
+                    raise
+            print(f"gen_scripts: {provider} model {model} attempt "
+                  f"{attempt}/{MAX_ATTEMPTS_PER_MODEL} failed "
+                  f"(HTTP {status}) — retrying in {sleep:.0f}s")
+            time.sleep(sleep)
+    raise last
 
 # Model names ROT: providers retire models without asking (2026-11-03:
 # gemini-2.0-flash AND llama-3.3-70b-versatile both started returning
@@ -43,23 +132,25 @@ GROQ_MODELS = [m for m in dict.fromkeys([
 ]) if m]
 
 
-def _gemini_json(prompt):
+def _gemini_json(prompt, deadline=None):
     import requests
     last = None
     for model in GEMINI_MODELS:
-        try:
-            r = requests.post(f"{API}/{model}:generateContent",
+        def do_call(m=model):
+            r = requests.post(f"{API}/{m}:generateContent",
                               params={"key": os.environ["GEMINI_API_KEY"]},
                               json={"contents": [{"parts": [{"text": prompt}]}],
                                     "generationConfig": {
                                         "temperature": 0.8,
                                         "responseMimeType": "application/json"}},
-                              timeout=90)
+                              timeout=REQUEST_TIMEOUT)
             r.raise_for_status()
             text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
             text = re.sub(r"^```(?:json)?|```$", "", text.strip(),
                           flags=re.M).strip()
             return json.loads(text)
+        try:
+            return _call_with_retries("gemini", model, do_call, deadline)
         except Exception as e:
             resp = getattr(e, "response", None)
             print(f"gen_scripts: gemini model {model} failed: {e}",
@@ -68,24 +159,26 @@ def _gemini_json(prompt):
     raise last
 
 
-def _groq_json(prompt):
+def _groq_json(prompt, deadline=None):
     import requests
     last = None
     for model in GROQ_MODELS:
-        try:
+        def do_call(m=model):
             r = requests.post("https://api.groq.com/openai/v1/chat/completions",
                               headers={"Authorization":
                                        f"Bearer {os.environ['GROQ_API_KEY']}"},
-                              json={"model": model,
+                              json={"model": m,
                                     "messages": [{"role": "user",
                                                   "content": prompt}],
                                     "temperature": 0.8},
-                              timeout=90)
+                              timeout=REQUEST_TIMEOUT)
             r.raise_for_status()
             text = r.json()["choices"][0]["message"]["content"]
             text = re.sub(r"^```(?:json)?|```$", "", text.strip(),
                           flags=re.M).strip()
             return json.loads(text)
+        try:
+            return _call_with_retries("groq", model, do_call, deadline)
         except Exception as e:
             resp = getattr(e, "response", None)
             print(f"gen_scripts: groq model {model} failed: {e}",
@@ -95,16 +188,19 @@ def _groq_json(prompt):
 
 
 def _draft_json(prompt):
-    """Gemini first, Groq as backup — whichever answers, wins."""
+    """Gemini first, Groq as backup — whichever answers, wins.
+    One per-topic retry budget covers both providers: a 503 storm on
+    Gemini must not leave Groq untried, and vice versa."""
+    deadline = time.monotonic() + TOPIC_RETRY_BUDGET
     errors = []
     if os.environ.get("GEMINI_API_KEY"):
         try:
-            return _gemini_json(prompt)
+            return _gemini_json(prompt, deadline)
         except Exception as e:
             errors.append(f"gemini: {e}")
     if os.environ.get("GROQ_API_KEY"):
         try:
-            return _groq_json(prompt)
+            return _groq_json(prompt, deadline)
         except Exception as e:
             errors.append(f"groq: {e}")
     raise RuntimeError("; ".join(errors) or "no AI key set")
