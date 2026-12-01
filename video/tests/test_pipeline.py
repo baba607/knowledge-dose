@@ -160,6 +160,62 @@ class TestPickTopic(Base):
         picked = run.pick_topic(ts, {"a"}, set(), "morning")
         self.assertEqual(picked["id"], "d")
 
+
+class TestQueueTopic(Base):
+    """_queue_topic: a queue topic with no script yet must return None
+    so the caller falls back to the topics.json rotation (evergreen
+    failover). 2026-12-01: the research run's drafts failed (Gemini
+    503), leaving script-less queue topics — the morning run must
+    still build a video from the bank instead of failing."""
+
+    def _write_queue_and_db(self, script, queue_date=None):
+        if queue_date is None:
+            queue_date = run.ist_now().date().isoformat()
+        queue = {"date": queue_date,
+                 "video1": {"topic_id": "q1", "category": "health",
+                            "slot": "morning", "score": 6.5},
+                 "video2": {"topic_id": "q2", "category": "tech",
+                            "slot": "evening", "score": 7.0}}
+        db = {"topics": [
+            {"id": "q1", "topic": "Q One", "title": "Q One",
+             "category": "health", "slot": "morning", "script": script,
+             "hook": "h", "desc_extra": "d", "image_query": "q",
+             "stock_query": "q", "status": "APPROVED_BY_AI_QC"},
+            {"id": "q2", "topic": "Q Two", "title": "Q Two",
+             "category": "tech", "slot": "evening", "script": script,
+             "hook": "h", "desc_extra": "d", "image_query": "q",
+             "stock_query": "q", "status": "APPROVED_BY_AI_QC"}],
+            "rejected_topics": [], "published_history": []}
+        with open(os.path.join(self.root, "queue.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump(queue, f)
+        with open(os.path.join(self.root, "topics_db.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump(db, f)
+
+    def test_scriptless_queue_topic_falls_back(self):
+        self._write_queue_and_db(script="")
+        topic, category, notes = run._queue_topic("morning")
+        self.assertIsNone(topic)
+        self.assertIsNone(category)
+
+    def test_whitespace_only_script_falls_back(self):
+        self._write_queue_and_db(script="   \n")
+        self.assertIsNone(run._queue_topic("evening")[0])
+
+    def test_script_ready_queue_topic_is_used(self):
+        self._write_queue_and_db(script="x" * 900)
+        topic, category, notes = run._queue_topic("morning")
+        self.assertIsNotNone(topic)
+        self.assertEqual(topic["id"], "q1")
+        self.assertEqual(topic["script"], "x" * 900)
+        self.assertEqual(category, "health")
+
+    def test_stale_queue_falls_back(self):
+        self._write_queue_and_db(script="x" * 900,
+                                 queue_date="2000-01-01")
+        self.assertIsNone(run._queue_topic("morning")[0])
+
     def test_duplicate_fingerprint_skipped(self):
         ts = topics_of(topic("copy", script="SAME"), topic("fresh", script="NEW"))
         fp = hashlib.sha256(b"SAME").hexdigest()[:16]
