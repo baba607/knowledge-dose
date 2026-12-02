@@ -95,6 +95,22 @@ topics_db.json    permanent topic database (see ARCHITECTURE.md)
   (unit tests run before any build), vault retry + quarantine after 3 failures,
   exit 1 on any platform failure.
 
+### Instagram video host (temp release in a separate PUBLIC repo)
+
+Instagram only fetches a video from a PUBLIC URL. The fallback order
+in `run.py` (`_ig_fallback`, after the Facebook source URL fails) is:
+fb-unpublished (Meta host) → **temp GitHub Release in the separate
+PUBLIC repo `baba607/knowledge-dose-videos`** (via the
+`VIDEO_HOST_TOKEN` secret, a fine-grained PAT with contents:write on
+that repo only) → tmpfiles.org / catbox → temp release in this repo
+(last resort — 404s while this repo is private). The temp release is
+deleted right after Instagram fetches the video, so nothing stays
+stored. The main repo stays **private** — code, topics and secrets
+never leave it; only the already-published video file ever sits in
+the public host repo, briefly. (2026-12-02: the same normalized file
+failed 8/8 from tmpfiles.org with 2207085, then posted in 55 s from
+a fast host — the host, not the file, was the problem.)
+
 ## Medical safety (health videos — non-negotiable)
 
 - Trusted sources mandatory (WHO / MoHFW / ICMR / AIIMS / CDC / NIH / NHS /
@@ -205,8 +221,10 @@ the run's artifacts/logs before a live post.
 See `SECRETS.md` for the full list (names only, no values). Already in the
 repo (8): `META_SYSTEM_USER_TOKEN`, `META_APP_ID`,
 `META_BUSINESS_PORTFOLIO_ID`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`,
-`YOUTUBE_REFRESH_TOKEN`, `YOUTUBE_CHANNEL_ID`, `GEMINI_API_KEY`. **No new
-secrets are needed for the autonomous cycle** — research uses free sources
+`YOUTUBE_REFRESH_TOKEN`, `YOUTUBE_CHANNEL_ID`, `GEMINI_API_KEY`, plus
+`VIDEO_HOST_TOKEN` (fine-grained PAT, contents:write on the public host
+repo `baba607/knowledge-dose-videos` only — see the Instagram host section
+above). **No new secrets are needed for the autonomous cycle** — research uses free sources
 + the existing YT/Meta secrets. **GROQ_API_KEY: blocked** (signup_blocked
 for this email — Gemini primary covers it). **PIXABAY_API_KEY: blocked**
 (Cloudflare wall on this network). **GOOGLE_TTS_API_KEY: do NOT create**
