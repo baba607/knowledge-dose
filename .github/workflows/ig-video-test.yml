@@ -1,0 +1,38 @@
+name: IG Video Test
+
+# One-off diagnostic: post a single Reel to @knowledge.dose.hindi from a
+# public video URL, using the same container model as the daily pipeline.
+# Used to isolate the 2207085 video failure (host vs file vs account).
+# Manual dispatch only; never runs on schedule. Free-tier friendly.
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: "Public HTTPS URL of the video (MP4)"
+        required: true
+        type: string
+      caption:
+        description: "Caption text"
+        required: true
+        type: string
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Post Reel to Instagram
+        env:
+          META_SYSTEM_USER_TOKEN: ${{ secrets.META_SYSTEM_USER_TOKEN }}
+        run: python video/scripts/publish_ig.py "${{ inputs.video_url }}" "${{ inputs.caption }}"
