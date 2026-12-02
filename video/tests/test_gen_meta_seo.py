@@ -108,7 +108,162 @@ class TestSeoGenerate(unittest.TestCase):
         self.assertIn("#Shahad", meta["caption"])
 
 
-class TestEnsureKeywordsSeo(unittest.TestCase):
+GOOD2 = {
+    "yt_title": "शहद कभी खराब नहीं होता — 3000 साल पुराना रहस्य",
+    "yt_description": "शहद कभी खराब नहीं होता — यही इस वीडियो की कहानी है।\nशहद के विज्ञान के साथ।\n#KnowledgeDose #Shahad",
+    "caption": "शहद कभी खराब नहीं होता! पहली line hook wali hai और ye caption kaafi lamba hai.\nOUTRO LINE\n#KnowledgeDose #Shahad",
+    "description": "शहद कभी खराब नहीं होता — यही इस वीडियो की कहानी है, शहद के विज्ञान के साथ।\n#KnowledgeDose #Shahad",
+    "tags": ["शहद कभी खराब नहीं", "शहद", "honey never spoils",
+             "शहद के फायदे", "honey facts hindi", "hindi facts"],
+    "hashtags": ["#KnowledgeDose", "#Shahad", "#HindiFacts", "#Shorts"],
+    "ig_hashtags": ["#KnowledgeDose", "#Shahad", "#Honey", "#Sweet",
+                    "#Ancient", "#Egypt", "#SubahKaGyaan"],
+    "fb_hashtags": ["#KnowledgeDose", "#Shahad", "#SubahKaGyaan"],
+    "ig_caption": "शहद कभी खराब नहीं होता — यही इस वीडियो की कहानी है, पहली line keyword + hook wali।\nOUTRO LINE\n#KnowledgeDose #Shahad #Honey #Sweet #Ancient #Egypt #SubahKaGyaan",
+    "fb_caption": "शहद कभी खराब नहीं होता — दोस्तों, यही इस वीडियो की कहानी है, पहली line keyword + hook wali।\nOUTRO LINE\n#KnowledgeDose #Shahad #SubahKaGyaan",
+    "keywords": ["शहद कभी खराब नहीं", "शहद के फायदे", "honey facts hindi"],
+    "question": "क्या आप जानते थे शहद कभी खराब नहीं होता?",
+}
+
+
+class TestPlatformMeta(unittest.TestCase):
+    def setUp(self):
+        gen_meta._trending_hint = lambda: ""
+        gen_meta._keyword_hint = lambda topic: []
+
+    def test_ai_meta_has_distinct_platform_captions(self):
+        gen_meta._keyword_hint = lambda topic: KW
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            gen_meta._gemini_json = lambda prompt: dict(GOOD2)
+            meta = gen_meta.generate(TOPICS_FULL, TOPIC)
+        self.assertIsNotNone(meta)
+        self.assertNotEqual(meta["ig_caption"], meta["fb_caption"])
+        self.assertLessEqual(len(meta["fb_hashtags"]), 5)
+        self.assertGreaterEqual(len(meta["ig_hashtags"]), 5)
+        self.assertLessEqual(len(meta["ig_hashtags"]), 12)
+        self.assertNotEqual(set(meta["ig_hashtags"]),
+                            set(meta["fb_hashtags"]))
+        self.assertEqual(meta["keywords"][0], meta["main_keyword"])
+        self.assertTrue(meta["yt_description"].split("\n")[0]
+                        .startswith(meta["main_keyword"]))
+        self.assertTrue(meta["ig_caption"].split("\n")[0]
+                        .startswith(meta["main_keyword"]))
+        self.assertTrue(meta["fb_caption"].split("\n")[0]
+                        .startswith(meta["main_keyword"]))
+
+    def test_missing_platform_fields_degrade_to_generic(self):
+        # Purana/aadha AI output: platform fields na hon to generic
+        # caption/description ki body hi platform fields banti hai
+        # (hashtag line platform ki apni list se — isliye caption se
+        # poori tarah barabar nahi, sirf body barabar).
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "k"}):
+            gen_meta._gemini_json = lambda prompt: dict(GOOD)
+            meta = gen_meta.generate(TOPICS_FULL, TOPIC)
+        self.assertIsNotNone(meta)
+        self.assertEqual(meta["ig_caption"].split("\n")[0],
+                         meta["caption"].split("\n")[0])
+        self.assertEqual(meta["fb_caption"].split("\n")[0],
+                         meta["caption"].split("\n")[0])
+        self.assertEqual(meta["yt_description"], meta["description"])
+        self.assertIn("#KnowledgeDose", meta["ig_hashtags"])
+        self.assertLessEqual(len(meta["fb_hashtags"]), 5)
+
+    def test_prompt_asks_for_per_platform_fields(self):
+        p = gen_meta._prompt(TOPICS, TOPIC, "", KW)
+        self.assertIn("ig_caption", p)
+        self.assertIn("fb_caption", p)
+        self.assertIn("yt_description", p)
+        self.assertIn("Instagram", p)
+        self.assertIn("Facebook", p)
+        self.assertIn("keywords", p)
+
+
+class TestVerifySeo(unittest.TestCase):
+    def setUp(self):
+        self.topic = dict(TOPIC)
+        self.meta = dict(GOOD2)
+
+    def test_title_repaired_when_keyword_missing(self):
+        m = dict(self.meta)
+        m["yt_title"] = "रहस्य भरी कहानी | Knowledge Dose"
+        out = gen_meta.verify_seo(m, self.topic)
+        self.assertTrue(out["yt_title"].startswith("शहद कभी खराब नहीं"))
+
+    def test_title_left_when_too_long_to_prepend(self):
+        m = dict(self.meta)
+        m["yt_title"] = "x" * 85 + " | Knowledge Dose"
+        out = gen_meta.verify_seo(m, self.topic)
+        self.assertEqual(out["yt_title"], m["yt_title"])  # no mangling
+
+    def test_unrelated_hashtag_dropped(self):
+        m = dict(self.meta)
+        m["ig_hashtags"] = ["#KnowledgeDose", "#Shahad", "#Cricket"]
+        m["fb_hashtags"] = ["#KnowledgeDose", "#Cricket"]
+        out = gen_meta.verify_seo(m, self.topic)
+        self.assertNotIn("#Cricket", out["ig_hashtags"])
+        self.assertNotIn("#Cricket", out["fb_hashtags"])
+        self.assertNotIn("#Cricket", out["ig_caption"])
+        self.assertIn("#Shahad", out["ig_hashtags"])  # transliteration survives
+
+    def test_unrelated_tag_dropped_and_keyword_kept_first(self):
+        m = dict(self.meta)
+        m["yt_tags"] = ["cricket match", "शहद", "movie download"]
+        out = gen_meta.verify_seo(m, self.topic)
+        self.assertNotIn("cricket match", out["yt_tags"])
+        self.assertNotIn("movie download", out["yt_tags"])
+        self.assertEqual(out["yt_tags"][0], "शहद कभी खराब नहीं")
+
+    def test_duplicates_removed(self):
+        m = dict(self.meta)
+        m["ig_hashtags"] = ["#KnowledgeDose", "#Shahad", "#shahad",
+                            "#KnowledgeDose"]
+        out = gen_meta.verify_seo(m, self.topic)
+        self.assertEqual(len(out["ig_hashtags"]),
+                         len({t.lower() for t in out["ig_hashtags"]}))
+
+    def test_identical_ig_fb_sets_trim_fb(self):
+        m = dict(self.meta)
+        m["ig_hashtags"] = ["#KnowledgeDose", "#Shahad", "#Honey",
+                            "#SubahKaGyaan"]
+        m["fb_hashtags"] = ["#KnowledgeDose", "#Shahad", "#Honey",
+                            "#SubahKaGyaan"]
+        out = gen_meta.verify_seo(m, self.topic)
+        self.assertNotEqual(set(out["ig_hashtags"]),
+                            set(out["fb_hashtags"]))
+        self.assertLessEqual(len(out["fb_hashtags"]), 3)
+        self.assertIn("#KnowledgeDose", out["fb_hashtags"])
+
+    def test_squashed_camelcase_hashtag_survives(self):
+        # #HighBP / #SilentKiller / #BPSymptoms — camelCase ke hisse
+        # topic ke shabdon se traceable hain, verify_seo inhe na kaate.
+        # (Regression: pehle lowercase karne se camel boundary khatm ho
+        # jaati thi aur ye saare hashtags kat jaate the.)
+        topic = {"title": "High BP — silent killer ke signs",
+                 "hook": "High BP ka koi symptom nahi hota",
+                 "desc_extra": "",
+                 "script": "High BP ka koi symptom nahi hota. Silent "
+                           "killer ke signs: sir dard. BP control karna "
+                           "zaroori hai."}
+        meta = {"yt_title": "High BP — silent killer ke signs",
+                "main_keyword": "High BP ke lakshan",
+                "keywords": ["High BP ke lakshan"],
+                "ig_hashtags": ["#KnowledgeDose", "#HighBP",
+                                "#SilentKiller", "#BPSymptoms"],
+                "fb_hashtags": ["#KnowledgeDose", "#HighBP"],
+                "ig_caption": "High BP ke lakshan — silent killer ke signs!",
+                "fb_caption": "High BP ke lakshan — silent killer ke signs!",
+                "yt_tags": ["high bp ke lakshan"]}
+        out = gen_meta.verify_seo(meta, topic, category="health")
+        self.assertIn("#HighBP", out["ig_hashtags"])
+        self.assertIn("#SilentKiller", out["ig_hashtags"])
+        self.assertIn("#BPSymptoms", out["ig_hashtags"])
+        self.assertIn("#HighBP", out["fb_hashtags"])
+
+    def test_garbage_input_never_raises(self):
+        self.assertEqual(gen_meta.verify_seo({}, self.topic), {})
+        self.assertIsNone(gen_meta.verify_seo(None, self.topic))
+        self.assertEqual(gen_meta.verify_seo({"yt_title": 123}, self.topic),
+                         {"yt_title": 123})
     def test_top_hint_inserted_first(self):
         meta = {"yt_title": "शहद का रहस्य | Knowledge Dose",
                 "description": "शहद की कहानी और उसका विज्ञान।",

@@ -9,11 +9,13 @@ replaced with in-memory/file stubs before run.py is imported.
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                        "scripts")
@@ -308,13 +310,20 @@ class TestTexts(Base):
         when = run.dt.datetime(2026, 1, 4, tzinfo=run.dt.timezone.utc)  # yday 4 (even)
         caption, desc, yt_title = run.texts(topics_of(t), t, when)
         self.assertIn("#SubahKaGyaan", caption)
-        self.assertIn("#C", caption)
-        pool_hits = sum(tag in caption for tag in ("#i1", "#i2", "#i3", "#i4"))
-        self.assertEqual(pool_hits, 2)  # pool rotation fills only the tail now
+        self.assertIn("#KnowledgeDose", caption)
+        # Fixed pools/common hashtags are GONE from the fallback: no
+        # pool tag and no #C may appear any more — only brand, the
+        # story's own words and the slot tag.
+        for tag in ("#C", "#i1", "#i2", "#i3", "#i4",
+                    "#r1", "#r2", "#r3", "#r4", "#HindiFacts", "#Shorts"):
+            self.assertNotIn(tag, caption)
         self.assertEqual(yt_title, "T-x")
         when2 = run.dt.datetime(2026, 1, 5, tzinfo=run.dt.timezone.utc)  # yday 5 (odd)
         _, _, yt_title2 = run.texts(topics_of(t), t, when2)
-        self.assertEqual(yt_title2, "H-x | Knowledge Dose")
+        # Odd day is hook-led, but the title still leads with the main
+        # keyword ("T-x") — the keyword-first repair prepends it.
+        self.assertTrue(yt_title2.startswith("T-x"))
+        self.assertIn("H-x | Knowledge Dose", yt_title2)
 
     def test_topic_hashtags_differ_per_topic(self):
         # No fixed paste: two stories get different hashtags, each from
@@ -348,13 +357,17 @@ class TestTexts(Base):
         self.assertLessEqual(len(", ".join(tags1)), 480)
         self.assertLessEqual(len(", ".join(tags2)), 480)
 
-    def test_fallback_tags_pad_with_static_only_when_thin(self):
-        # A topic with no derivable words still gets >= 5 tags, padded
-        # from the static list — the static list is the last resort.
+    def test_fallback_tags_never_padded_with_static(self):
+        # Thin topic: no static YT_TAGS pad any more — tags are only
+        # what the content yields (title/hook/script/category/brand/
+        # slot). "Hindi Facts" / "Gyaan" / "Rahasya" must never appear
+        # as padding.
         t = topic("x")
         tags = run.fallback_tags(t)
-        self.assertGreaterEqual(len(tags), 5)
         self.assertIn("T-x", tags)
+        for pad in ("Hindi Facts", "Gyaan", "Rahasya"):
+            self.assertNotIn(pad, tags)
+        self.assertLessEqual(len(", ".join(tags)), 480)
 
     def test_generic_opener_title_prefers_hook(self):
         # Stored title opens generic ("क्या आप...") while the hook leads
@@ -368,12 +381,18 @@ class TestTexts(Base):
         self.assertTrue(yt_title.startswith("शहद कभी खराब नहीं होता"))
         self.assertIn("Knowledge Dose", yt_title)
 
-    def test_evening_uses_rahasya_pool(self):  # pools: gyaan (morning) / rahasya (evening)
+    def test_evening_has_no_pool_tags(self):  # pools are gone: evening
+        # caption carries only brand + story words + the slot tag.
         t = topic("y", slot="evening")
         when = run.dt.datetime(2026, 1, 4, tzinfo=run.dt.timezone.utc)
         caption, _, _ = run.texts(topics_of(t), t, when)
-        self.assertIn("#Rahasya", caption)
-        self.assertTrue(any(tag in caption for tag in ("#r1", "#r2", "#r3", "#r4")))
+        self.assertIn("#RahasyaGyaan", caption)
+        # Token-wise: "#Rahasya" must not appear as its own hashtag
+        # ("#RahasyaGyaan" contains it as a substring — that is fine).
+        tags = caption.split()
+        for tag in ("#Rahasya", "#Mystery", "#r1", "#r2", "#r3", "#r4",
+                    "#i1", "#HindiFacts"):
+            self.assertNotIn(tag, tags)
 
 
 class TestPublishEntry(Base):
@@ -878,6 +897,228 @@ class TestUnquarantine(Base):
         self.assertIn("t1", state["posted"])
         self.assertEqual(state["posted"]["t1"]["results"]["instagram"],
                          "ig-1")
+
+
+def _hashtags(text):
+    return re.findall(r"#[\w\u0900-\u097F]+", text or "")
+
+
+def _traceable(tag, content):
+    """Fallback traceability for tests: the tag's word (minus #) appears
+    in the video's own content text, or it is the brand/slot tag.
+    Squashed multi-word hashtags (#HighBPSymptom) count when EVERY
+    camelCase part is in the content."""
+    t = tag.lstrip("#").lower()
+    if "#" + t in ("#knowledgedose", "#subahkagyaan", "#rahasyagyaan"):
+        return True
+    if t in content.lower():
+        return True
+    parts = [p.lower() for p in re.findall(
+        r"[A-Z]+(?![a-z])|[A-Z][a-z]+|[a-z]+|[0-9]+", tag.lstrip("#"))]
+    return bool(parts) and all(p in content.lower()
+                               for p in parts if len(p) >= 2)
+
+
+class TestPlatformTexts(Base):
+    """platform_texts(): per-platform fallback metadata, all derived
+    from THIS video's content — no fixed pool/common/Y T_TAGS set."""
+
+    def _bp_topic(self):
+        return {"id": "bp", "slot": "evening", "category": "health",
+                "title": "High BP — silent killer ke signs aur lifestyle",
+                "hook": "High BP ka koi symptom nahi hota — isiliye ise "
+                        "silent killer kehte hain!",
+                "desc_extra": "High BP ke silent signs aur lifestyle "
+                              "badlav.",
+                "script": "High BP ka koi symptom nahi hota. Silent "
+                          "killer ke signs: sir dard, thakan, saans "
+                          "phoolna. Lifestyle badlav se BP control hota "
+                          "hai — namak kam, walk roz.",
+                "image_query": "q"}
+
+    def test_all_platform_keys_present(self):
+        m = run.platform_texts(topics_of(), self._bp_topic(),
+                               category="health")
+        for k in ("yt_title", "yt_description", "yt_tags", "ig_caption",
+                  "fb_caption", "caption", "description", "ig_hashtags",
+                  "fb_hashtags", "keywords", "main_keyword"):
+            self.assertIn(k, m)
+        self.assertIsNone(m["question"])
+
+    def test_title_starts_with_main_keyword(self):
+        m = run.platform_texts(topics_of(), self._bp_topic(),
+                               category="health")
+        self.assertTrue(m["yt_title"].startswith(m["main_keyword"]))
+        self.assertTrue(m["ig_caption"].split("\n")[0]
+                        .startswith(m["main_keyword"]))
+        self.assertTrue(m["fb_caption"].split("\n")[0]
+                        .startswith(m["main_keyword"]))
+        self.assertTrue(m["yt_description"].split("\n")[0]
+                        .startswith(m["main_keyword"]))
+
+    def test_ig_hashtags_many_fb_few_and_sets_differ(self):
+        m = run.platform_texts(topics_of(), self._bp_topic(),
+                               category="health")
+        self.assertGreaterEqual(len(m["ig_hashtags"]), 8)
+        self.assertLessEqual(len(m["ig_hashtags"]), 12)
+        self.assertLessEqual(len(m["fb_hashtags"]), 5)
+        self.assertGreaterEqual(len(m["fb_hashtags"]), 3)
+        self.assertNotEqual(set(m["ig_hashtags"]), set(m["fb_hashtags"]))
+        self.assertIn("#KnowledgeDose", m["ig_hashtags"])
+        self.assertIn("#RahasyaGyaan", m["ig_hashtags"])
+
+    def test_all_fallback_hashtags_traceable_to_content(self):
+        t = self._bp_topic()
+        content = " ".join([t["title"], t["hook"], t["desc_extra"],
+                            t["script"], "health tips hindi"])
+        m = run.platform_texts(topics_of(), t, category="health")
+        for tag in m["ig_hashtags"] + m["fb_hashtags"]:
+            self.assertTrue(_traceable(tag, content), tag)
+
+    def test_fallback_tags_traceable_and_script_words_used(self):
+        t = self._bp_topic()
+        content = " ".join([t["title"], t["hook"], t["desc_extra"],
+                            t["script"], "health tips hindi"])
+        m = run.platform_texts(topics_of(), t, category="health")
+        self.assertIn("saans", m["yt_tags"])  # script-only word
+        self.assertIn("health tips hindi", m["yt_tags"])  # category phrase
+        self.assertIn("Knowledge Dose", m["yt_tags"])  # brand survives trim
+        for tag in m["yt_tags"]:
+            toks = [w for w in re.split(r"\s+", tag.lower()) if len(w) >= 2]
+            hits = sum(1 for w in toks if w in content.lower()
+                       or w in ("knowledge", "dose", "gyaan"))
+            self.assertGreaterEqual(hits, max(1, len(toks) // 2), tag)
+        self.assertLessEqual(len(", ".join(m["yt_tags"])), 480)
+
+    def test_two_topics_get_different_platform_hashtags(self):
+        t1 = self._bp_topic()
+        t2 = {"id": "oc", "slot": "morning", "category": "facts",
+              "title": "ऑक्टोपस के तीन दिल और नीला खून",
+              "hook": "ऑक्टोपस का खून नीला होता है!",
+              "desc_extra": "ऑक्टोपस के तीन दिल की कहानी।",
+              "script": "ऑक्टोपस के तीन दिल होते हैं और उसका खून "
+                        "नीला होता है। समंदर की गहराई में रहने वाला "
+                        "अजीब जीव।",
+              "image_query": "q"}
+        m1 = run.platform_texts(topics_of(), t1, category="health")
+        m2 = run.platform_texts(topics_of(), t2, category="facts")
+        self.assertNotEqual(set(m1["ig_hashtags"]), set(m2["ig_hashtags"]))
+        self.assertNotEqual(set(m1["yt_tags"]), set(m2["yt_tags"]))
+        self.assertIn("#ऑक्टोपस", m2["ig_hashtags"])
+
+
+class TestPlatformRouting(Base):
+    """publish_entry routes per-platform fields; old vault entries
+    (no platform fields) fall back to the generic caption/description."""
+
+    def setUp(self):
+        super().setUp()
+        self.captured = {}
+        self._orig = {}
+        for plat, mod_name, pid in (("facebook", "publish_fb", "fb-1"),
+                                    ("instagram", "publish_ig", "ig-1"),
+                                    ("youtube", "publish_yt", "yt-1")):
+            mod = getattr(run, mod_name)
+            self._orig[plat] = mod.publish
+
+            def make(plat=plat, pid=pid):
+                def f(*a, **k):
+                    self.captured[plat] = a
+                    CALLS.append((plat,))
+                    return pid
+                return f
+            mod.publish = make(plat, pid)
+        self.addCleanup(self._restore_publishers)
+        globals()["FB_SOURCE_URL"] = "https://fb.example/v.mp4"
+
+    def _restore_publishers(self):
+        for plat, mod_name in (("facebook", "publish_fb"),
+                               ("instagram", "publish_ig"),
+                               ("youtube", "publish_yt")):
+            setattr(getattr(run, mod_name), "publish", self._orig[plat])
+        globals()["FB_SOURCE_URL"] = None
+
+    def test_new_entry_uses_platform_fields(self):
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = entry("t1")
+        e["ig_caption"] = "IG-CAP"
+        e["fb_caption"] = "FB-CAP"
+        e["yt_description"] = "YT-DESC"
+        e["yt_tags"] = ["t1tag"]
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.captured["facebook"][1], "FB-CAP")
+        self.assertEqual(self.captured["instagram"][1], "IG-CAP")
+        self.assertEqual(self.captured["youtube"][1], "T-t1")
+        self.assertEqual(self.captured["youtube"][2], "YT-DESC")
+        self.assertEqual(self.captured["youtube"][3], ["t1tag"])
+
+    def test_old_entry_falls_back_to_generic_caption(self):
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = entry("t1")  # no ig_caption / fb_caption / yt_description
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.captured["facebook"][1], "c")
+        self.assertEqual(self.captured["instagram"][1], "c")
+        self.assertEqual(self.captured["youtube"][2], "d")
+        self.assertEqual(self.captured["youtube"][3], [])
+
+
+class TestMainMetadata(Base):
+    """main() wires verify_seo + per-platform fields into the vault
+    entry. The gen_meta stub records the verify_seo call; the real
+    verify_seo logic is covered in test_gen_meta_seo."""
+
+    def test_main_stores_platform_fields_and_calls_verify_seo(self):
+        topics = {"channel": "Knowledge Dose", "handle": "@h",
+                  "common_hashtags": ["#C"], "hashtag_pools": {},
+                  "outro_line": "out",
+                  "topics": [{"id": "t1", "slot": "morning",
+                              "title": "शहद कभी खराब नहीं होता",
+                              "hook": "शहद की कहानी",
+                              "desc_extra": "d",
+                              "script": "शहद कभी खराब नहीं होता। "
+                                        "मिस्र के पिरामिडों में शहद मिला।",
+                              "image_query": "q"}]}
+        with open(os.path.join(self.root, "topics.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump(topics, f)
+        with open(os.path.join(self.root, "state.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump({"posted": {}}, f)
+        meta = {"yt_title": "शहद कभी खराब नहीं होता — रहस्य",
+                "yt_description": "शहद कभी खराब नहीं होता — कहानी।",
+                "yt_tags": ["शहद"], "ig_caption": "IG-CAP",
+                "fb_caption": "FB-CAP", "caption": "GEN-CAP",
+                "description": "GEN-DESC", "ig_hashtags": ["#KnowledgeDose"],
+                "fb_hashtags": ["#KnowledgeDose"],
+                "keywords": ["शहद कभी खराब नहीं"],
+                "main_keyword": "शहद कभी खराब नहीं",
+                "question": "सवाल?"}
+        calls = []
+        orig_gen = run.gen_meta.generate
+        orig_seo = getattr(run.gen_meta, "verify_seo", None)
+        run.gen_meta.generate = lambda *a, **k: dict(meta)
+        run.gen_meta.verify_seo = lambda m, *a, **k: (calls.append("seo"), m)[1]
+        self.addCleanup(setattr, run.gen_meta, "generate", orig_gen)
+        if orig_seo is None:
+            self.addCleanup(delattr, run.gen_meta, "verify_seo")
+        else:
+            self.addCleanup(setattr, run.gen_meta, "verify_seo", orig_seo)
+        FAIL.add("youtube")  # PARTIAL: entry stays pending for inspection
+        with mock.patch.object(sys, "argv", ["run.py", "--slot", "morning"]):
+            rc = run.main()
+        self.assertEqual(rc, 1)
+        self.assertEqual(calls, ["seo"])
+        m = json.load(open(os.path.join(self.root, "state.json")))
+        manifest = _v_load()
+        e = manifest["pending"]["t1"]
+        self.assertEqual(e["ig_caption"], "IG-CAP")
+        self.assertEqual(e["fb_caption"], "FB-CAP")
+        self.assertEqual(e["yt_description"],
+                         "शहद कभी खराब नहीं होता — कहानी।")
+        self.assertEqual(e["caption"], "GEN-CAP")
+        self.assertEqual(e["yt_title"], "शहद कभी खराब नहीं होता — रहस्य")
 
 
 if __name__ == "__main__":
