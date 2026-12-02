@@ -809,19 +809,39 @@ def build(topic, workdir):
                "Devanagari,FontSize=15,PrimaryColour=&HFFFFFF,"
                "OutlineColour=&H90000000,Outline=2,Alignment=2,MarginV=90'")
     vf = sub + hook_filter(topic, workdir)
+    # Range conversion (Instagram-safe): zoompan/subtitles produce
+    # FULL-range frames (yuvj420p, color_range=pc) and the encoder
+    # keeps that range even with -pix_fmt yuv420p — the output option
+    # is ignored when a filtergraph feeds the encoder (repro
+    # 2026-12-02: subtitles + -pix_fmt still gave yuvj420p). So the
+    # conversion must happen INSIDE the graph (format filter converts
+    # the pixel data pc->tv) and -color_range tv must set the metadata
+    # (format alone leaves color_range=pc, still reported yuvj420p).
+    vf += ",format=yuv420p"
     music = fetch_music(topic, workdir)
+    # Instagram-safe final encode (Reels processor rejects otherwise —
+    # error 2207076, 2026-12-02): yuv420p LIMITED range (see above),
+    # 48 kHz stereo audio (Kokoro TTS is 24 kHz mono), moov atom first
+    # (faststart). Codec/profile/size/fps stay as they were (H.264
+    # High, 1080x1920, CFR 30 fps).
     if music:
         fc = _mix_filter(vf, duration)
         sh(["ffmpeg", "-y", "-v", "error", "-i", silent, "-i", voice_mp3,
             "-stream_loop", "-1", "-i", music["path"],
             "-filter_complex", fc, "-map", "[v]", "-map", "[a]",
             "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-            "-c:a", "aac", "-b:a", "160k", "-shortest", out])
+            "-pix_fmt", "yuv420p", "-color_range", "tv",
+            "-r", "30", "-movflags", "+faststart",
+            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+            "-shortest", out])
     else:
         sh(["ffmpeg", "-y", "-v", "error", "-i", silent, "-i", voice_mp3,
             "-vf", vf, "-map", "0:v", "-map", "1:a",
             "-c:v", "libx264",
-            "-preset", "medium", "-crf", "20", "-c:a", "aac", "-b:a", "160k",
+            "-preset", "medium", "-crf", "20",
+            "-pix_fmt", "yuv420p", "-color_range", "tv",
+            "-r", "30", "-movflags", "+faststart",
+            "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
             "-shortest", out])
     print("video:", out, f"{os.path.getsize(out) / 1e6:.1f} MB")
     return {"video": out, "duration": duration,
