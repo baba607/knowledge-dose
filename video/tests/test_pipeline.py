@@ -310,11 +310,63 @@ class TestTexts(Base):
         self.assertIn("#SubahKaGyaan", caption)
         self.assertIn("#C", caption)
         pool_hits = sum(tag in caption for tag in ("#i1", "#i2", "#i3", "#i4"))
-        self.assertEqual(pool_hits, 3)
+        self.assertEqual(pool_hits, 2)  # pool rotation fills only the tail now
         self.assertEqual(yt_title, "T-x")
         when2 = run.dt.datetime(2026, 1, 5, tzinfo=run.dt.timezone.utc)  # yday 5 (odd)
         _, _, yt_title2 = run.texts(topics_of(t), t, when2)
         self.assertEqual(yt_title2, "H-x | Knowledge Dose")
+
+    def test_topic_hashtags_differ_per_topic(self):
+        # No fixed paste: two stories get different hashtags, each from
+        # its own title/hook words.
+        t1 = {"id": "a", "slot": "morning", "script": "S",
+              "title": "शहद कभी खराब नहीं होता", "hook": "शहद की कहानी",
+              "desc_extra": "d", "image_query": "q"}
+        t2 = {"id": "b", "slot": "morning", "script": "S",
+              "title": "ऑक्टोपस के तीन दिल", "hook": "ऑक्टोपस का नीला खून",
+              "desc_extra": "d", "image_query": "q"}
+        when = run.dt.datetime(2026, 1, 4, tzinfo=run.dt.timezone.utc)
+        c1, _, _ = run.texts(topics_of(t1), t1, when)
+        c2, _, _ = run.texts(topics_of(t2), t2, when)
+        self.assertIn("#शहद", c1)
+        self.assertIn("#ऑक्टोपस", c2)
+        self.assertNotIn("#ऑक्टोपस", c1)
+        self.assertNotIn("#शहद", c2)
+
+    def test_fallback_tags_per_topic(self):
+        t1 = {"id": "a", "slot": "morning", "script": "S",
+              "title": "शहद कभी खराब नहीं होता", "hook": "शहद की कहानी",
+              "desc_extra": "d", "image_query": "q"}
+        t2 = {"id": "b", "slot": "evening", "script": "S",
+              "title": "ऑक्टोपस के तीन दिल", "hook": "ऑक्टोपस का नीला खून",
+              "desc_extra": "d", "image_query": "q"}
+        tags1 = run.fallback_tags(t1)
+        tags2 = run.fallback_tags(t2)
+        self.assertIn("शहद कभी खराब नहीं होता", tags1)
+        self.assertIn("ऑक्टोपस के तीन दिल", tags2)
+        self.assertNotEqual(set(tags1), set(tags2))
+        self.assertLessEqual(len(", ".join(tags1)), 480)
+        self.assertLessEqual(len(", ".join(tags2)), 480)
+
+    def test_fallback_tags_pad_with_static_only_when_thin(self):
+        # A topic with no derivable words still gets >= 5 tags, padded
+        # from the static list — the static list is the last resort.
+        t = topic("x")
+        tags = run.fallback_tags(t)
+        self.assertGreaterEqual(len(tags), 5)
+        self.assertIn("T-x", tags)
+
+    def test_generic_opener_title_prefers_hook(self):
+        # Stored title opens generic ("क्या आप...") while the hook leads
+        # with the key phrase — the hook-led title wins even on an even day.
+        t = {"id": "g", "slot": "morning", "script": "S",
+             "title": "क्या आप जानते हैं शहद के बारे में",
+             "hook": "शहद कभी खराब नहीं होता", "desc_extra": "d",
+             "image_query": "q"}
+        when = run.dt.datetime(2026, 1, 4, tzinfo=run.dt.timezone.utc)  # even
+        _, _, yt_title = run.texts(topics_of(t), t, when)
+        self.assertTrue(yt_title.startswith("शहद कभी खराब नहीं होता"))
+        self.assertIn("Knowledge Dose", yt_title)
 
     def test_evening_uses_rahasya_pool(self):  # pools: gyaan (morning) / rahasya (evening)
         t = topic("y", slot="evening")
