@@ -24,6 +24,13 @@ on:
         required: true
         type: string
 
+# Vault manifest + release assets are written with GH_TOKEN: without
+# contents:write the token is read-only and the manifest save fails 403
+# (run #2, 2026-12-02). daily-video.yml and research.yml declare the
+# same block — keep it in sync with them.
+permissions:
+  contents: write
+
 jobs:
   reconcile:
     runs-on: ubuntu-latest
