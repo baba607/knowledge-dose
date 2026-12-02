@@ -530,8 +530,16 @@ def publish_entry(manifest, topic_id, entry, video_path):
              its Meta-hosted source URL. (2026-12-02: three straight
              2207085s on the tmpfiles.org host — the untested
              combination is normalized file + Meta host.)
-          2. public-host — tmpfiles.org, then catbox (public_host).
-          3. temp-release — the old GitHub Release path once; it 404s
+          2. release-public — temp GitHub Release in the separate
+             PUBLIC host repo (baba607/knowledge-dose-videos, via
+             VIDEO_HOST_TOKEN). GitHub's CDN is fast and serves Range
+             requests, which is what Meta's fetcher needs — the same
+             normalized file posted in 55 s from the fast muse.ai host
+             on 2026-12-02 after failing 8/8 from tmpfiles.org.
+             Skipped cleanly when VIDEO_HOST_TOKEN is missing/empty;
+             the temp release is deleted right after the attempt.
+          3. public-host — tmpfiles.org, then catbox (public_host).
+          4. temp-release — the old GitHub Release path once; it 404s
              for this private repo, but is kept as a final attempt.
         A host is only tried after the previous one failed with a
         PROCESSING error (or its upload/source resolution failed);
@@ -555,8 +563,37 @@ def publish_entry(manifest, topic_id, entry, video_path):
                     if not _is_ig_processing_error(e):
                         raise
                     print(f"ig fallback: fb-unpublished failed ({e}) — "
-                          "trying public host")
-            # 2) Public host (tmpfiles.org, then catbox).
+                          "trying release-public")
+            # 2) Temp release in the separate PUBLIC host repo.
+            host_token = os.environ.get("VIDEO_HOST_TOKEN", "").strip()
+            if host_token:
+                try:
+                    rid, tag, rel_url = \
+                        gh_release.create_public_copy_in_repo(
+                            gh_release.HOST_REPO, host_token, tmp)
+                except Exception as e:
+                    print(f"ig fallback: release-public upload failed "
+                          f"({e}) — trying public host")
+                else:
+                    print("ig url: release-public")
+                    try:
+                        media_id = publish_ig.publish(
+                            rel_url, entry.get("ig_caption") or entry["caption"])
+                        print("ig fallback: normalized + release-public")
+                        return media_id
+                    except Exception as e:
+                        if not _is_ig_processing_error(e):
+                            raise
+                        print(f"ig fallback: release-public failed ({e})"
+                              " — trying public host")
+                    finally:
+                        try:
+                            gh_release.delete_public_copy_in_repo(
+                                gh_release.HOST_REPO, host_token, rid, tag)
+                        except Exception as ce:
+                            warnings.append(
+                                f"ig release-public cleanup: {ce}")
+            # 3) Public host (tmpfiles.org, then catbox).
             try:
                 url = public_host.upload(tmp)
             except Exception as e:
@@ -592,7 +629,8 @@ def publish_entry(manifest, topic_id, entry, video_path):
         # PROCESSING error, the video FILE is the problem (old builds:
         # yuvj420p, 24 kHz mono, no faststart) — normalize it and retry,
         # first from an unpublished Facebook video (Meta host), then
-        # from a public host. Any other failure (auth, container
+        # from the temp release in the separate PUBLIC host repo,
+        # then from a public host. Any other failure (auth, container
         # creation) propagates with no fallback. When no Facebook
         # source URL exists at all, go straight to the fallback: the
         # temp-release URL 404s for this private repo, so it is never
