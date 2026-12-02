@@ -27,6 +27,13 @@ topic_id, platform, post_id = sys.argv[1], sys.argv[2], sys.argv[3]
 
 manifest = vault.load_manifest()
 entry = manifest["pending"].get(topic_id)
+if entry is None and topic_id in manifest.get("quarantined", {}):
+    # A quarantined video can still be published by hand (e.g. a
+    # diagnostic run proved the host was at fault, not the file).
+    # Restore it to pending first so finish_entry can close it out.
+    entry = manifest["quarantined"].pop(topic_id)
+    manifest["pending"][topic_id] = entry
+    print(f"restored {topic_id} from quarantined to pending for reconcile")
 if entry is None:
     raise SystemExit(f"not pending in vault: {topic_id}")
 if platform not in entry["platforms"]:
