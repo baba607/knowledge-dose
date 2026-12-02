@@ -127,9 +127,11 @@ def _trending_hint():
 def _prompt(topics, topic, trending, keywords=None, category=None,
             safety_notes=None):
     slot_hi = "सुबह का ज्ञान" if topic["slot"] == "morning" else "रहस्य ज्ञान"
+    slot_tag = "#SubahKaGyaan" if topic["slot"] == "morning" else "#RahasyaGyaan"
     trend_line = (f"\nAaj India me Education category ke popular titles (sirf andaz ke liye, copy bilkul mat karna): {trending}"
                   if trending else "")
-    kw_line = (f"\nLog YouTube/Google/Bing par asal me ye khojte hain (asal search data, keyword_research se): {' | '.join(keywords)} — inme se jo is kahani par sach me fit baithe unhe tags/hashtags me swabhavik roop se istemal karo; jo fit na baithe use zabardasti mat ghusedo, aur in shabdon se script se bahar ka koi dawa mat banao."
+    kw_line = (f"\nMAIN KEYWORD (is video ka sabse important search phrase, asal search data se): {keywords[0]}"
+               f"\nLog YouTube/Google/Bing par asal me ye khojte hain (asal search data, keyword_research se): {' | '.join(keywords)} — inme se jo is kahani par sach me fit baithe unhe title/tags/hashtags me swabhavik roop se istemal karo; jo fit na baithe use zabardasti mat ghusedo, aur in shabdon se script se bahar ka koi dawa mat banao."
                if keywords else "")
     safety_block = ""
     if category == "health":
@@ -159,11 +161,11 @@ SIRF ek JSON object do (koi extra text nahi):
 {{"yt_title": "...", "caption": "...", "description": "...", "tags": ["...", ...], "hashtags": ["#...", ...], "question": "..."}}
 
 NIYAM (lazmi):
-- yt_title: Devanagari Hindi me, 90 characters se kam, script ke sach par based — jo baat script me nahi hai woh title me daalna MANA hai, jhootha clickbait MANA hai. Ant me "| Knowledge Dose" jodo.
-- tags: 15-20 search phrases — is kahani ke sthan, naam, prashn par. Upar diye asal search shabdon ko pehle prathmikta do. Devanagari Hindi + Hinglish + English ka mix.
-- hashtags: 5-8, pehla #KnowledgeDose ho.
+- yt_title: Devanagari Hindi me, MAIN KEYWORD (upar diya ho to, warna kahani ka sabse important phrase) se shuru ho — YouTube search me title ke pehle shabd sabse zyada matter karte hain. Target 60 characters ya kam (search me ~60 characters poore dikhte hain), hard limit 90. "| Knowledge Dose" sirf tabhi jodo jab 60 ke andar fit ho. Curiosity gap aur numbers sirf tabhi jab script me sach me hon — jo baat script me nahi hai woh title me daalna MANA hai, jhootha clickbait MANA hai.
+- tags: 15-20 search phrases — is kahani ke sthan, naam, prashn par. Pehle 2-3 asal search phrases tags me shabd-shabd (verbatim) aane chahiye jab kahani par fit baithein. Devanagari Hindi + Hinglish + English ka mix.
+- hashtags: 5-8, is order me: (1) #KnowledgeDose pehla; (2) 2-3 is kahani ke apne shabdon/naamon se (topic-specific — har video me alag); (3) 1-2 upar diye asal search phrases se bane; (4) slot tag {slot_tag}. Ek hi hashtag set har video par chipkana MANA hai.
 - caption: pehli line hook wali ho, phir 2-3 chhoti lines, ant me ye line bilkul aisi: "{topics['outro_line']}" aur phir hashtags.
-- description: 3-5 lines — kahani ka saar aur ek sawal jo comment ke liye uksaye, ant me hashtags.
+- description: PEHLI LINE me main keyword + hook lazmi (YouTube/Google search me sirf pehli 2 lines dikhti hain). Phir 2-3 lines kahani ka saar, phir ek sawal jo comment ke liye uksaye, ant me hashtags.
 - question: ek chhota sawal (1 line) jo is video par pehle comment ke roop me lagega aur logon ko jawab dene par uksayega — is kahani se juda ho, "?" par khatm ho."""
 
 
@@ -191,7 +193,7 @@ def _clean_hashtags(raw):
     return tags[:8]
 
 
-def _validate(raw, topics):
+def _validate(raw, topics, keywords=None):
     if not isinstance(raw, dict):
         return None
     title = str(raw.get("yt_title") or "").strip()
@@ -205,6 +207,15 @@ def _validate(raw, topics):
     hashtags = _clean_hashtags(raw.get("hashtags"))
     if len(hashtags) < 3:
         return None
+    # Topic-specific hashtag lazmi: brand/slot/pool wale tags har video
+    # par ek jaise hote — kam se kam ek hashtag is kahani ka apna hona
+    # chahiye, warna metadata reject (caller fallback use karega).
+    generic = {t.lower() for t in topics.get("common_hashtags", [])}
+    for pool in (topics.get("hashtag_pools") or {}).values():
+        generic |= {t.lower() for t in pool}
+    generic |= {"#knowledgedose", "#subahkagyaan", "#rahasyagyaan"}
+    if not any(h.lower() not in generic for h in hashtags):
+        return None
     caption = str(raw.get("caption") or "").strip()
     description = str(raw.get("description") or "").strip()
     if len(caption) < 40 or len(description) < 40:
@@ -214,7 +225,8 @@ def _validate(raw, topics):
     if "#KnowledgeDose" not in description:
         description += "\n" + " ".join(hashtags)
     meta = {"yt_title": title, "caption": caption,
-            "description": description, "yt_tags": tags}
+            "description": description, "yt_tags": tags,
+            "main_keyword": (str(keywords[0]).strip() if keywords else "")}
     q = str(raw.get("question") or "").strip()
     if 10 <= len(q) <= 160:
         meta["question"] = q
@@ -234,16 +246,32 @@ def _keyword_hint(topic):
         return []
 
 
-def _ensure_keywords(meta, keywords):
+def _fits(k, text):
+    """Kya ye search phrase is kahani par fit baithta hai — uske
+    aadhe se zyada significant shabd title/description (ya topic ke
+    title/hook) me aate hon. Tags search phrases hote hain — ye koi
+    naya dawa nahi banata."""
+    toks = [t for t in re.split(r"\s+", k.lower()) if len(t) >= 3]
+    return bool(toks) and sum(1 for t in toks if t in text) \
+        >= max(1, len(toks) // 2)
+
+
+def _ensure_keywords(meta, keywords, topic=None):
     """Safety net: agar AI ne asal search phrases me se koi istemal hi
-    nahi kiya, to video ke title/description se milte-julte 1-2 phrase
-    tags me jod do (480-char budget ke andar, _clean_tags se). Tags
-    search phrases hote hain — ye koi naya dawa nahi banata. Kuch fit
-    na ho to meta jaisa hai waisa rehta hai."""
+    nahi kiya, to video ke title/description se milte-julte phrase
+    tags me jod do (480-char budget ke andar, _clean_tags se). #1 hint
+    (main keyword) fit baithe to lazmi aata hai — tags ke AAGE joda
+    jata hai, kyunki 480-char trim peeche se kaat-ta hai. Uske baad 2
+    aur fitting phrases. Kuch fit na ho to meta jaisa hai waisa rehta
+    hai."""
     if not keywords:
         return meta
     text = (meta.get("yt_title", "") + " "
-            + meta.get("description", "")).lower()
+            + meta.get("description", ""))
+    if topic is not None:
+        text += " " + str(topic.get("title") or "") \
+                + " " + str(topic.get("hook") or "")
+    text = text.lower()
     tags = list(meta.get("yt_tags") or [])
     have = " | ".join(tags).lower()
     # Galat-iraade wale shabd: log in shabdon se film/gaana dhundte
@@ -252,18 +280,25 @@ def _ensure_keywords(meta, keywords):
     # kasauti hai).
     wrong_intent = {"मूवी", "फिल्म", "एपिसोड", "गाना", "movie", "film",
                     "episode", "song", "download", "डाउनलोड"}
+
+    def _ok(k):
+        if not k or k.lower() in have:
+            return False
+        if wrong_intent & set(k.lower().split()):
+            return False
+        return _fits(k, text)
+
     added = 0
-    for kw in keywords:
-        if added >= 2:
+    first = str(keywords[0]).strip()
+    if _ok(first):
+        tags.insert(0, first)
+        have += " | " + first.lower()
+        added += 1
+    for kw in keywords[1:]:
+        if added >= 3:
             break
         k = str(kw).strip()
-        if not k or k.lower() in have:
-            continue
-        if wrong_intent & set(k.lower().split()):
-            continue
-        toks = [t for t in re.split(r"\s+", k.lower()) if len(t) >= 3]
-        if toks and sum(1 for t in toks if t in text) \
-                >= max(1, len(toks) // 2):
+        if _ok(k):
             tags.append(k)
             have += " | " + k.lower()
             added += 1
@@ -274,7 +309,10 @@ def _ensure_keywords(meta, keywords):
 
 
 def generate(topics, topic, category=None, safety_notes=None):
-    """Returns {yt_title, caption, description, yt_tags} or None.
+    """Returns {yt_title, caption, description, yt_tags, main_keyword}
+    or None. main_keyword is the top real searched phrase for this
+    video ("" when keyword research found none) — the prompt asks the
+    title to lead with it and the description's first line to carry it.
     Provider chain: Gemini, then Groq (both free), then None —
     the caller falls back to deterministic rotation. Never raises.
     `category` / `safety_notes` (from the topic DB) inject the
@@ -293,10 +331,10 @@ def generate(topics, topic, category=None, safety_notes=None):
         return None
     for name, fn in providers:
         try:
-            meta = _validate(fn(prompt), topics)
+            meta = _validate(fn(prompt), topics, keywords)
             if meta is not None:
                 print(f"gen_meta: {name} metadata ready")
-                return _ensure_keywords(meta, keywords)
+                return _ensure_keywords(meta, keywords, topic)
             print(f"gen_meta: {name} output failed validation")
         except Exception as e:
             print(f"gen_meta: {name} failed ({e})")

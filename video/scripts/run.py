@@ -24,6 +24,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -127,20 +128,165 @@ def script_ready_left(topics, posted_ids, slot):
                if t["slot"] == slot and t["id"] not in posted_ids and t.get("script"))
 
 
+def _topic_words(topic):
+    """Significant words of THIS story, in order of first appearance
+    (title first, then hook): Devanagari words (3+ chars), Latin words
+    (4+ chars) and ALL-CAPS acronyms (BP, AI, UPI). Function words and
+    channel-generic words (hindi, facts, gyaan...) are dropped — they
+    would make useless tags (#Ka, #Hindi). The fallback never invents
+    hashtags/tags from a fixed list; two stories get different words."""
+    text = f"{topic.get('title', '')} {topic.get('hook', '')}"
+    words, seen = [], set()
+    for w in re.findall(r"[\u0900-\u097F]{3,}|[A-Za-z]+", text):
+        low = w.lower()
+        if low in _TAG_STOP or low in seen:
+            continue
+        if re.fullmatch(r"[\u0900-\u097F]+", w):
+            pass  # Devanagari, 3+ chars by the pattern
+        elif w.isupper() and len(w) >= 2:
+            pass  # acronym: BP, AI, UPI
+        elif len(w) >= 4:
+            pass
+        else:
+            continue
+        seen.add(low)
+        words.append(w)
+    return words
+
+
+# Hashtag/tag derivation stopwords — function words and generic filler
+# that would make a useless hashtag (#Ka, #Hai, #Kya, #Hindi, #Facts).
+_TAG_STOP = {
+    "का", "की", "के", "से", "में", "पर", "को", "ने", "है", "हैं", "था", "थी",
+    "और", "या", "क्या", "कैसे", "क्यों", "कब", "कहाँ", "कौन", "जो", "यह", "ये",
+    "वह", "वो", "एक", "दो", "इस", "उस", "इसे", "उसे", "इसका", "इसकी",
+    "नहीं", "नही", "भी", "तो", "ही", "अब", "जब", "तब", "फिर", "सब",
+    "हिंदी", "हिन्दी", "हिन्द", "फैक्ट", "ज्ञान", "रहस्य", "वीडियो",
+    "कोई", "होता", "होती", "होते", "होना", "कहते", "कहा", "जाता",
+    "जाती", "रहा", "रही", "गया", "गई", "इसीलिए", "इसलिए", "बारे",
+    "साथ", "बाद", "पहले", "अंदर", "बाहर", "ऊपर", "नीचे",
+    # Roman Hinglish function words — hooks/titles are often Roman
+    # ("nahi hota", "isiliye") while the stopwords above are Devanagari.
+    "koi", "hota", "hoti", "hote", "hona", "kehte", "kaha", "jata",
+    "jati", "raha", "rahi", "gaya", "gayi", "isiliye", "isliye",
+    "baare", "saath", "baad", "pehle", "andar", "bahar", "upar",
+    "neeche", "liye", "ka", "ki", "ke", "se", "mein", "me", "par",
+    "ko", "ne", "hai", "hain", "tha", "thi", "aur", "ya", "kya",
+    "kaise", "kyon", "kyun", "kab", "kahan", "kaun", "jo", "yeh",
+    "ye", "woh", "wo", "ek", "do", "is", "us", "ise", "use", "iska",
+    "iski", "nahi", "bhi", "toh", "to", "hi", "ab", "jab", "tab",
+    "phir", "sab", "mai", "hum", "aap", "tum",
+    "the", "and", "for", "with", "from", "this", "that", "your", "you",
+    "are", "was", "were", "what", "when", "where", "which", "how",
+    "hindi", "facts", "fact", "gyaan", "rahasya", "shorts", "short",
+    "video", "knowledge", "dose",
+}
+
+
+def _topic_hashtags(topic, count=3):
+    """2-3 hashtags from the story's own words (#Shahad, #HighBP...).
+    Never a fixed paste: two different stories get different tags."""
+    return ["#" + w for w in _topic_words(topic)[:count]]
+
+
+def _starts_generic(text):
+    """True when the text opens with a generic question/opener word
+    instead of the story's key phrase ('क्या आप जानते हैं...' puts the
+    keyword late — the other title shape is better then)."""
+    words = re.findall(r"[\u0900-\u097F]{3,}|[A-Za-z]+", text or "")
+    if not words:
+        return False
+    return words[0].lower() in {
+        "क्या", "कैसे", "क्यों", "जानिए", "देखिए", "ये", "यह", "एक",
+        "kya", "kaise", "kyon", "kyun", "janiye", "dekhiye", "yeh", "ye",
+        "ek", "do", "did", "what", "why", "how",
+    }
+
+
+def _keyword_first_title(topic, day):
+    """Title that leads with the story's key phrase. Day-alternation
+    stays (stored title on even days, hook-led on odd days) — but if
+    the day's shape opens generic while the other one leads with the
+    key phrase, the keyword-first shape wins on ANY day."""
+    stored = (topic.get("title") or "").strip()
+    hook_led = (topic.get("hook") or "").strip().rstrip("।.!? ") \
+        + " | Knowledge Dose"
+    if day % 2 == 0:
+        pick, other = stored, hook_led
+    else:
+        pick, other = hook_led, stored
+    if _starts_generic(pick) and not _starts_generic(other):
+        return other
+    return pick
+
+
+def fallback_tags(topic, limit=15):
+    """Per-video YouTube tags for the no-AI fallback: the story's own
+    title/hook words (title phrase, hook phrase, significant words,
+    category phrase, brand, slot phrase) — not the static YT_TAGS
+    list. YT_TAGS is only the last-resort pad when derivation yields
+    fewer than 5 tags. Total stays inside YouTube's 480-char budget."""
+    words = _topic_words(topic)
+    tags, seen = [], set()
+
+    def add(t):
+        t = str(t).strip().lstrip("#")
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            tags.append(t)
+
+    title = re.sub(r"\s*\|\s*Knowledge Dose\s*$", "",
+                   (topic.get("title") or "").strip())
+    if title:
+        add(title)
+    hook = (topic.get("hook") or "").strip().rstrip("।.!? ")
+    if hook and hook.lower() != title.lower():
+        add(hook)
+    for w in words:
+        add(w)
+    cat_phrase = {"health": "health tips hindi",
+                  "tech": "tech news hindi",
+                  "daily": "daily life tips hindi",
+                  "facts": "interesting facts hindi"}.get(
+                      (topic.get("category") or "").strip().lower())
+    if cat_phrase:
+        add(cat_phrase)
+    add("Knowledge Dose")
+    add("subah ka gyaan" if topic.get("slot") == "morning"
+        else "rahasya gyaan")
+    for t in YT_TAGS:  # last resort: pad up to 5 tags only
+        if len(tags) >= 5:
+            break
+        add(t)
+    while tags and len(", ".join(tags)) > 480:
+        tags.pop()
+    return tags[:limit]
+
+
 def texts(topics, topic, when=None):
-    """Dynamic caption/description/title: hashtag pools rotate daily,
-    the YouTube title alternates between the stored title and a
-    hook-led variant. No fake 'trending' claims — rotation is ours."""
+    """Dynamic caption/description/title, derived from THIS story:
+    hashtags = brand tags + 2-3 from the title/hook words + 1-2
+    rotating pool tags + slot tag; title keyword-first (stored title
+    or hook-led, day-alternated). No fixed paste — two stories get
+    different hashtags, and the pool rotation only fills the tail."""
     when = when or ist_now()
     day = when.timetuple().tm_yday
     tags = list(topics["common_hashtags"])
+    tags += _topic_hashtags(topic, count=3)
     pools = topics.get("hashtag_pools", {})
     pool = pools.get("gyaan" if topic["slot"] == "morning" else "rahasya", [])
     if pool:
         start = (day + (0 if topic["slot"] == "morning" else 3)) % len(pool)
-        tags += [pool[(start + i) % len(pool)] for i in range(3)]
+        tags += [pool[(start + i) % len(pool)] for i in range(2)]
     slot_tag = "#SubahKaGyaan" if topic["slot"] == "morning" else "#RahasyaGyaan"
     tags.append(slot_tag)
+    # Dedup, order kept (a topic word can repeat a brand/pool tag).
+    seen, uniq = set(), []
+    for t in tags:
+        if t.lower() not in seen:
+            seen.add(t.lower())
+            uniq.append(t)
+    tags = uniq
     caption = (
         f"{topic['hook']}\n\n{topic['desc_extra']}\n\n"
         f"{topics['outro_line']}\n{' '.join(tags)}"
@@ -150,10 +296,7 @@ def texts(topics, topic, when=None):
         f"{topics['outro_line']}\nचैनल: {topics['handle']} (YouTube / Instagram / Facebook)\n"
         f"{' '.join(tags)}"
     )
-    if day % 2 == 0:
-        yt_title = topic["title"]
-    else:
-        yt_title = topic["hook"].rstrip("।.!? ") + " | Knowledge Dose"
+    yt_title = _keyword_first_title(topic, day)
     return caption, description, yt_title
 
 
@@ -849,9 +992,9 @@ def main():
         print("metadata: Gemini dynamic (title/tags is video ke hisaab se)")
     else:
         caption, description, yt_title = texts(topics, topic)
-        yt_tags = YT_TAGS
+        yt_tags = fallback_tags(topic)
         question = None
-        print("metadata: fallback rotation")
+        print("metadata: fallback rotation (per-video tags)")
     if built.get("music"):
         description += f"\n\n🎵 Background music: {built['music']}"
 
