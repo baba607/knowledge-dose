@@ -61,10 +61,28 @@ def _rel_delete(rid, tag):
     RELEASE_CALLS.append(("delete", rid, tag))
 
 
+NORMALIZE_CALLS = []  # vault paths passed to _normalize_for_instagram
+UPLOAD_CALLS = []  # normalized paths passed to public_host.upload
+UPLOAD_FAIL = False  # tests set this to make the public upload raise
+
+
+def _fake_normalize(path):
+    NORMALIZE_CALLS.append(path)
+    return "/tmp/fake-normalized.mp4"
+
+
+def _fake_upload(path):
+    UPLOAD_CALLS.append(path)
+    if UPLOAD_FAIL:
+        raise RuntimeError("catbox boom")
+    return "https://files.catbox.moe/abc123.mp4"
+
+
 _mkmod("make_video", build=_build)
 _mkmod("gh_release",
        create_public_copy=_rel_create,
        delete_public_copy=_rel_delete)
+_mkmod("public_host", upload=_fake_upload)
 _mkmod("publish_fb", publish=_pub("facebook", "fb-1"),
        video_source_url=lambda vid: FB_SOURCE_URL)
 _mkmod("publish_ig", publish=_pub("instagram", "ig-1"))
@@ -128,6 +146,11 @@ _mkmod("vault", load_manifest=_v_load, save_manifest=_v_save,
 
 import run  # noqa: E402  (imports resolve to the stubs above)
 
+# The real normalize shells out to ffmpeg — stub it file-wide so every
+# publish_entry test uses the fake (the real function is proven
+# separately by the local ffprobe check, not by the offline suite).
+run._normalize_for_instagram = _fake_normalize
+
 
 def topic(tid, slot="morning", script="SCRIPT"):
     return {"id": tid, "slot": slot, "script": script, "title": f"T-{tid}",
@@ -154,6 +177,9 @@ class Base(unittest.TestCase):
     def setUp(self):
         CALLS.clear()
         RELEASE_CALLS.clear()
+        NORMALIZE_CALLS.clear()
+        UPLOAD_CALLS.clear()
+        globals()["UPLOAD_FAIL"] = False
         FAIL.clear()
         FAIL_COMMENTS.clear()
         self.root = tempfile.mkdtemp(prefix="rb-root-")
@@ -286,26 +312,41 @@ class TestPublishEntry(Base):
 
 
 class TestIgFlow(Base):
-    """ig_flow: prefer the Facebook video's own direct source URL;
-    only fall back to a temp GitHub release when it cannot be
-    resolved. 2026-12-01/02: the temp release lives in a PRIVATE repo,
-    so its asset URLs 404 for Meta's anonymous fetch and Instagram
-    container processing failed with 2207076 on both runs (bermuda +
-    shahad) while Facebook and YouTube succeeded."""
+    """ig_flow: prefer the Facebook video's own direct source URL. On a
+    2207076 PROCESSING failure — or when no Facebook source exists —
+    normalize the video to Instagram-safe params and retry once from a
+    public host (catbox). The temp GitHub release is only a last
+    resort when the public upload fails: its asset URLs 404 for this
+    PRIVATE repo (verified 2026-12-02), so it is never tried first.
+    2026-12-01/02: both runs failed IG with 2207076 on the old files
+    (yuvj420p, 24 kHz mono, no faststart) while FB and YT succeeded;
+    runs #5/#6 proved the fb-source URL alone does not fix an
+    old-encoding file, hence the normalize+rehost fallback."""
 
     FB_URL = ("https://video.xx.fbcdn.net/v/t42.1790-2/123456.mp4"
               "?oh=abc&oe=def")
+    CATBOX_URL = "https://files.catbox.moe/abc123.mp4"
+    ERR_2207076 = RuntimeError(
+        "IG processing error: {'id': '1', 'status': 'Error: Media upload "
+        "has failed with error code 2207076', 'status_code': 'ERROR'}")
 
     def setUp(self):
         super().setUp()
         self.ig_urls = []
+        self.ig_script = []  # outcomes popped per publish_ig call
         self._orig_ig_publish = run.publish_ig.publish
 
-        def rec(url, caption):
+        def fake_ig(url, caption):
             self.ig_urls.append(url)
-            return self._orig_ig_publish(url, caption)
+            CALLS.append(("instagram",))
+            if self.ig_script:
+                outcome = self.ig_script.pop(0)
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+            return "ig-1"
 
-        run.publish_ig.publish = rec
+        run.publish_ig.publish = fake_ig
         self.addCleanup(setattr, run.publish_ig, "publish",
                         self._orig_ig_publish)
         self.addCleanup(self._reset_fb_source)
@@ -321,45 +362,95 @@ class TestIgFlow(Base):
                                       "error": None}
         return e
 
-    def test_fb_source_url_used_no_release_created(self):
+    def _set_fb_url(self, url):
         global FB_SOURCE_URL
-        FB_SOURCE_URL = self.FB_URL
+        FB_SOURCE_URL = url
+
+    def test_fb_source_url_used_no_release_created(self):
+        self._set_fb_url(self.FB_URL)
         m = {"pending": {}, "done": {}, "quarantined": {}}
         e = self._fb_done_entry()
         ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
         self.assertTrue(ok)
         self.assertEqual(self.ig_urls, [self.FB_URL])
         self.assertEqual(RELEASE_CALLS, [])  # no temp release at all
+        self.assertEqual(NORMALIZE_CALLS, [])
+        self.assertEqual(UPLOAD_CALLS, [])
         self.assertEqual(e["platforms"]["instagram"]["status"], "done")
 
-    def test_fallback_to_release_when_source_unresolvable(self):
-        # FB_SOURCE_URL stays None: the helper returns None.
+    def test_2207076_falls_back_to_normalize_and_catbox(self):
+        # fb-source publish raises the processing error; the fallback
+        # normalizes, rehosts, and retries once with the catbox URL.
+        self._set_fb_url(self.FB_URL)
+        self.ig_script = [self.ERR_2207076, "ig-1"]
         m = {"pending": {}, "done": {}, "quarantined": {}}
         e = self._fb_done_entry()
         ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
         self.assertTrue(ok)
-        self.assertEqual(self.ig_urls, ["http://x/v.mp4"])
-        self.assertIn(("create", "/nonexistent.mp4"), RELEASE_CALLS)
+        self.assertEqual(self.ig_urls, [self.FB_URL, self.CATBOX_URL])
+        self.assertEqual(NORMALIZE_CALLS, ["/nonexistent.mp4"])
+        self.assertEqual(UPLOAD_CALLS, ["/tmp/fake-normalized.mp4"])
+        self.assertEqual(RELEASE_CALLS, [])  # release never used
         self.assertEqual(e["platforms"]["instagram"]["status"], "done")
 
-    def test_fallback_release_deleted_after_publish(self):
+    def test_unresolvable_source_goes_straight_to_catbox(self):
+        # FB_SOURCE_URL stays None: no fb-source attempt, no release —
+        # straight to normalize + public host.
         m = {"pending": {}, "done": {}, "quarantined": {}}
         e = self._fb_done_entry()
         ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
         self.assertTrue(ok)
-        self.assertEqual(RELEASE_CALLS,
-                         [("create", "/nonexistent.mp4"),
-                          ("delete", 1, "tag")])
+        self.assertEqual(self.ig_urls, [self.CATBOX_URL])
+        self.assertEqual(NORMALIZE_CALLS, ["/nonexistent.mp4"])
+        self.assertEqual(UPLOAD_CALLS, ["/tmp/fake-normalized.mp4"])
+        self.assertEqual(RELEASE_CALLS, [])
+        self.assertEqual(e["platforms"]["instagram"]["status"], "done")
 
-    def test_facebook_not_done_uses_release_path(self):
+    def test_facebook_not_done_goes_straight_to_catbox(self):
         # Facebook itself failed this run: no FB video ID to resolve,
-        # so the release path is used directly (helper never consulted).
+        # so the fallback runs directly (helper never consulted).
         m = {"pending": {}, "done": {}, "quarantined": {}}
         e = entry("t1")  # facebook pending
         ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
         self.assertTrue(ok)
-        self.assertEqual(self.ig_urls, ["http://x/v.mp4"])
-        self.assertIn(("create", "/nonexistent.mp4"), RELEASE_CALLS)
+        self.assertEqual(self.ig_urls, [self.CATBOX_URL])
+        self.assertEqual(NORMALIZE_CALLS, ["/nonexistent.mp4"])
+        self.assertEqual(RELEASE_CALLS, [])
+        self.assertEqual(e["platforms"]["instagram"]["status"], "done")
+
+    def test_non_2207076_error_has_no_fallback(self):
+        # Auth / container-creation failures must propagate untouched:
+        # normalizing the file cannot fix them, so no fallback runs.
+        self._set_fb_url(self.FB_URL)
+        self.ig_script = [RuntimeError(
+            "IG container failed: {'error': {'message': 'OAuthException'}}")]
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertFalse(ok)
+        self.assertEqual(self.ig_urls, [self.FB_URL])
+        self.assertEqual(NORMALIZE_CALLS, [])
+        self.assertEqual(UPLOAD_CALLS, [])
+        self.assertEqual(RELEASE_CALLS, [])
+        self.assertEqual(e["platforms"]["instagram"]["status"], "pending")
+
+    def test_catbox_failure_falls_back_to_release_once(self):
+        # Public upload down: the old temp-release path is tried once
+        # (and its asset deleted afterwards), then the error surfaces.
+        self._set_fb_url(self.FB_URL)
+        self.ig_script = [self.ERR_2207076, "ig-1"]
+        globals()["UPLOAD_FAIL"] = True
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.ig_urls, [self.FB_URL, "http://x/v.mp4"])
+        self.assertEqual(NORMALIZE_CALLS, ["/nonexistent.mp4"])
+        self.assertEqual(UPLOAD_CALLS, ["/tmp/fake-normalized.mp4"])
+        self.assertEqual(RELEASE_CALLS,
+                         [("create", "/nonexistent.mp4"),
+                          ("delete", 1, "tag")])
+        self.assertEqual(e["platforms"]["instagram"]["status"], "done")
 
 
 class TestVaultFlow(Base):
