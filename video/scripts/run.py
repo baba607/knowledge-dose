@@ -24,6 +24,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -38,6 +39,7 @@ import publish_ig
 import publish_tg
 import publish_threads
 import publish_yt
+import public_host
 import vault
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -178,38 +180,117 @@ def save_manifest_safe(manifest):
         return False
 
 
+def _is_ig_processing_error(exc):
+    """True when an Instagram publish failure is the container
+    PROCESSING error (2207076) — the video file itself was rejected
+    while Meta transcoded it. Auth/container-creation failures
+    ("IG container failed") are NOT processing errors and must never
+    trigger the normalize+rehost fallback."""
+    msg = str(exc)
+    return "2207076" in msg or "IG processing error" in msg
+
+
+def _normalize_for_instagram(src_path):
+    """Re-encode src_path to Instagram-safe params and return the path
+    of a NEW temp file (the vault file is never overwritten). Same
+    output settings make_video.py now uses: yuv420p LIMITED range
+    (format filter converts the pixel data pc->tv; -color_range tv
+    sets the metadata), 48 kHz stereo audio, moov atom first
+    (faststart), H.264 High, 1080x1920, CFR 30 fps. Raises
+    RuntimeError when ffmpeg fails. The caller deletes the temp file."""
+    fd, tmp = tempfile.mkstemp(suffix=".mp4", prefix="ig-normalized-")
+    os.close(fd)
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", src_path,
+           "-vf", "format=yuv420p",
+           "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+           "-pix_fmt", "yuv420p", "-color_range", "tv",
+           "-r", "30", "-movflags", "+faststart",
+           "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+           tmp]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0 or not os.path.exists(tmp):
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise RuntimeError(
+            f"instagram normalize failed: {(r.stderr or '')[:300]}")
+    print(f"instagram normalize: {os.path.getsize(tmp) / 1e6:.1f} MB ready")
+    return tmp
+
+
 def publish_entry(manifest, topic_id, entry, video_path):
     """Publish one vault entry on every platform still missing it.
     Manifest is saved after EACH platform, so progress is never lost."""
     warnings = []
     manifest_saved = True
 
+    def _ig_fallback():
+        """Instagram fallback, used ONLY after a 2207076 processing
+        failure or when no Facebook source URL exists: normalize the
+        vault video to Instagram-safe params, host the normalized file
+        on a public host, and retry Instagram once with that URL.
+        The vault file itself is never touched (normalize writes a
+        temp file, deleted afterwards). Last resort, if the public
+        upload fails, is the old temp-release path once — it 404s for
+        this private repo, but it is kept as a final attempt before
+        giving up (the attempt counter then increments as usual)."""
+        tmp = None
+        try:
+            tmp = _normalize_for_instagram(video_path)
+            try:
+                url = public_host.upload(tmp)
+            except Exception as e:
+                print(f"ig fallback: public upload failed ({e}) — "
+                      f"trying temp release once")
+                print("ig url: release")
+                rid, tag, rel_url = gh_release.create_public_copy(
+                    video_path)
+                try:
+                    return publish_ig.publish(rel_url, entry["caption"])
+                finally:
+                    try:
+                        gh_release.delete_public_copy(rid, tag)
+                    except Exception as ce:
+                        warnings.append(f"ig temp-release cleanup: {ce}")
+            print("ig url: catbox")
+            media_id = publish_ig.publish(url, entry["caption"])
+            print("ig fallback: normalized + rehosted")
+            return media_id
+        finally:
+            if tmp:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+
     def ig_flow():
         # Instagram needs a PUBLIC video URL (Meta's servers fetch it).
         # First try the Facebook video's own direct source URL: the run
         # publishes to Facebook first, so its video ID is already in the
         # entry (including on vault retries, where Facebook is done from
-        # an earlier run). A temp release in this PRIVATE repo is NOT
-        # public — its asset URLs 404 for anonymous fetches, which is
-        # why Instagram container processing failed with 2207076 on
-        # 2026-12-01/02 (bermuda + shahad: FB and YT fine, IG failed).
-        # Only if the FB source cannot be resolved do we fall back to
-        # the temp-release URL path (unchanged, cleanup included).
+        # an earlier run). If that publish fails with a 2207076
+        # PROCESSING error, the video FILE is the problem (old builds:
+        # yuvj420p, 24 kHz mono, no faststart) — normalize it and retry
+        # from a public host. Any other failure (auth, container
+        # creation) propagates with no fallback. When no Facebook
+        # source URL exists at all, go straight to the fallback: the
+        # temp-release URL 404s for this private repo, so it is never
+        # tried first any more.
         fb = entry["platforms"].get("facebook") or {}
+        fb_url = None
         if fb.get("status") == "done" and fb.get("id"):
             fb_url = publish_fb.video_source_url(fb["id"])
-            if fb_url:
-                print("ig url: fb-source")
-                return publish_ig.publish(fb_url, entry["caption"])
-        print("ig url: release")
-        rid, tag, url = gh_release.create_public_copy(video_path)
-        try:
-            return publish_ig.publish(url, entry["caption"])
-        finally:
+        if fb_url:
+            print("ig url: fb-source")
             try:
-                gh_release.delete_public_copy(rid, tag)
+                return publish_ig.publish(fb_url, entry["caption"])
             except Exception as e:
-                warnings.append(f"ig temp-release cleanup: {e}")
+                if not _is_ig_processing_error(e):
+                    raise
+                print(f"ig fallback: fb-source failed 2207076 ({e})")
+                return _ig_fallback()
+        return _ig_fallback()
 
     def threads_flow():
         rid, tag, url = gh_release.create_public_copy(video_path)
