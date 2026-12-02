@@ -27,6 +27,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen_meta
@@ -45,6 +46,10 @@ import vault
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLATFORMS = ("facebook", "instagram", "youtube")
 MAX_ATTEMPTS = 3  # failed runs before a pending video is quarantined
+FB_UNPUBLISHED_SOURCE_TRIES = 6  # video_source_url polls after an
+# unpublished upload — the video needs a few seconds of processing
+# before its `source` field exists
+FB_UNPUBLISHED_SOURCE_DELAY = 10  # seconds between those polls
 THREADS_RUNTIME_OFF = False  # preflight fail ho to is run ke liye Threads band
 YOUTUBE_RUNTIME_OFF = False  # preflight fail ho to is run ke liye YouTube band
 YT_BACKLOG_CAP = 10  # ek run me zyada se zyada itni parked videos YouTube par chadhengi
@@ -219,6 +224,33 @@ def _normalize_for_instagram(src_path):
     return tmp
 
 
+def _fb_unpublished_source_url(tmp_path, entry):
+    """Upload the normalized file as an UNPUBLISHED Facebook video and
+    poll for its Meta-hosted source URL (the video needs a few seconds
+    of processing before `source` exists). Returns the URL, or None
+    when the upload fails or the source never resolves — the caller
+    then falls through to the public host. The unpublished video is
+    intentionally left on the Page (invisible to followers) — it is
+    not deleted here, so it can be inspected or removed manually
+    later."""
+    try:
+        vid = publish_fb.upload_unpublished_video(
+            publish_fb.PAGE_ID, tmp_path, None,
+            entry.get("yt_title") or entry.get("title", "Knowledge Dose"),
+            entry["caption"])
+    except Exception as e:
+        print(f"ig fallback: fb-unpublished upload failed ({e})")
+        return None
+    for n in range(FB_UNPUBLISHED_SOURCE_TRIES):
+        url = publish_fb.video_source_url(vid)
+        if url:
+            return url
+        if n < FB_UNPUBLISHED_SOURCE_TRIES - 1:
+            time.sleep(FB_UNPUBLISHED_SOURCE_DELAY)
+    print("ig fallback: fb-unpublished source never resolved")
+    return None
+
+
 def publish_entry(manifest, topic_id, entry, video_path):
     """Publish one vault entry on every platform still missing it.
     Manifest is saved after EACH platform, so progress is never lost."""
@@ -228,16 +260,40 @@ def publish_entry(manifest, topic_id, entry, video_path):
     def _ig_fallback():
         """Instagram fallback, used ONLY after a 2207076 processing
         failure or when no Facebook source URL exists: normalize the
-        vault video to Instagram-safe params, host the normalized file
-        on a public host, and retry Instagram once with that URL.
+        vault video to Instagram-safe params, then retry Instagram
+        once per host, in order:
+          1. fb-unpublished — the normalized file re-uploaded to the
+             Facebook Page as an UNPUBLISHED video; Instagram fetches
+             its Meta-hosted source URL. (2026-12-02: three straight
+             2207085s on the tmpfiles.org host — the untested
+             combination is normalized file + Meta host.)
+          2. public-host — tmpfiles.org, then catbox (public_host).
+          3. temp-release — the old GitHub Release path once; it 404s
+             for this private repo, but is kept as a final attempt.
+        A host is only tried after the previous one failed with a
+        PROCESSING error (or its upload/source resolution failed);
+        non-processing Instagram errors propagate immediately.
         The vault file itself is never touched (normalize writes a
-        temp file, deleted afterwards). Last resort, if the public
-        upload fails, is the old temp-release path once — it 404s for
-        this private repo, but it is kept as a final attempt before
-        giving up (the attempt counter then increments as usual)."""
+        temp file, deleted afterwards). The unpublished video is left
+        on the Page (invisible to followers) — it is not deleted here,
+        so it can be inspected or removed manually later."""
         tmp = None
         try:
             tmp = _normalize_for_instagram(video_path)
+            # 1) Meta-hosted URL for the NORMALIZED file.
+            fb_url = _fb_unpublished_source_url(tmp, entry)
+            if fb_url:
+                print("ig url: fb-unpublished")
+                try:
+                    media_id = publish_ig.publish(fb_url, entry["caption"])
+                    print("ig fallback: normalized + fb-unpublished")
+                    return media_id
+                except Exception as e:
+                    if not _is_ig_processing_error(e):
+                        raise
+                    print(f"ig fallback: fb-unpublished failed ({e}) — "
+                          "trying public host")
+            # 2) Public host (tmpfiles.org, then catbox).
             try:
                 url = public_host.upload(tmp)
             except Exception as e:
@@ -271,7 +327,8 @@ def publish_entry(manifest, topic_id, entry, video_path):
         # entry (including on vault retries, where Facebook is done from
         # an earlier run). If that publish fails with a 2207076
         # PROCESSING error, the video FILE is the problem (old builds:
-        # yuvj420p, 24 kHz mono, no faststart) — normalize it and retry
+        # yuvj420p, 24 kHz mono, no faststart) — normalize it and retry,
+        # first from an unpublished Facebook video (Meta host), then
         # from a public host. Any other failure (auth, container
         # creation) propagates with no fallback. When no Facebook
         # source URL exists at all, go straight to the fallback: the

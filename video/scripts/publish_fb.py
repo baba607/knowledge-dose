@@ -91,6 +91,42 @@ def video_source_url(video_id):
     return None
 
 
+def upload_unpublished_video(page_id, video_path, page_token, title,
+                             description=None):
+    """Upload video_path to the Page as an UNPUBLISHED video and return
+    its video ID. The video stays in the Page's video library but is
+    invisible to followers (published=false) — it exists only so
+    Instagram can fetch its Meta-hosted source URL, which is the one
+    combination the 2207076/2207085 retries have not tried yet:
+    normalized file + Meta host (fb-source serves the OLD file,
+    tmpfiles.org is third-party). The caller resolves the source URL
+    with video_source_url(video_id) — the video needs a few seconds
+    of processing before `source` exists, so the caller polls.
+    page_token may be None (then it is fetched from the system-user
+    token, as publish() does); passing it explicitly keeps the
+    function testable without env. Only the video ID is ever logged —
+    never the token or the response body."""
+    if not page_token:
+        page_token = _page_token()
+    data = {"title": title, "published": "false"}
+    if description:
+        data["description"] = description
+    with open(video_path, "rb") as f:
+        r = requests.post(
+            f"{GRAPH}/{page_id}/videos",
+            files={"source": f},
+            data=data,
+            params={"access_token": page_token},
+            timeout=600,
+        )
+    resp = r.json()
+    if r.status_code != 200 or "id" not in resp:
+        raise RuntimeError(f"Facebook unpublished upload failed: {resp}")
+    vid = resp["id"]
+    print(f"Facebook unpublished video OK: {vid}")
+    return vid
+
+
 def publish(video_path, description):
     page_token = _page_token()
     with open(video_path, "rb") as f:
