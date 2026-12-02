@@ -21,7 +21,7 @@ GOOD = {
     "description": "Ye description bhi kaafi lambi hai, kahani ka saar ke saath.\n#KnowledgeDose",
     "tags": ["shahad", "honey never spoils", "shahad ke fayde",
              "honey facts hindi", "hindi facts", "shahad ki kahani"],
-    "hashtags": ["#KnowledgeDose", "#HindiFacts", "#Shorts"],
+    "hashtags": ["#KnowledgeDose", "#Shahad", "#HindiFacts", "#Shorts"],
     "question": "क्या आप जानते थे शहद कभी खराब नहीं होता?",
 }
 
