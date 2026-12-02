@@ -602,5 +602,79 @@ class TestVaultOnly(Base):
             run.make_video.build = orig
 
 
+class TestUnquarantine(Base):
+    """--unquarantine: move this slot's quarantined entries back to
+    pending (attempts 0, quarantine flags cleared) so they can be
+    retried. 2026-12-02: bermuda + honey were quarantined at 3/3
+    because the catbox rehost failed (HTTP 412) — the videos are safe
+    in the vault and only Instagram is missing, so a retry with the
+    fixed host (tmpfiles.org) must be possible without rebuilding."""
+
+    def _quarantined_entry(self, tid, slot="morning"):
+        e = entry(tid, slot=slot, attempts=run.MAX_ATTEMPTS)
+        e["quarantined_at"] = "2026-12-02T05:40:00+05:30"
+        e["quarantine_reason"] = "still incomplete after 3 failed runs"
+        return e
+
+    def _seed_quarantined(self, tid="t1", slot="morning"):
+        src = os.path.join(self.root, "seed.mp4")
+        with open(src, "wb") as f:
+            f.write(b"V")
+        _v_put(tid, src)
+        return {"pending": {}, "done": {},
+                "quarantined": {tid: self._quarantined_entry(tid, slot)},
+                "yt_backlog": {}}
+
+    def test_unquarantine_restores_slot_entry_only(self):
+        m = self._seed_quarantined("t1", "morning")
+        m["quarantined"]["t2"] = self._quarantined_entry("t2", "evening")
+        n = run.unquarantine_slot(m, "morning")
+        self.assertEqual(n, 1)
+        self.assertIn("t1", m["pending"])
+        self.assertEqual(m["pending"]["t1"]["attempts"], 0)
+        self.assertNotIn("quarantined_at", m["pending"]["t1"])
+        self.assertNotIn("quarantine_reason", m["pending"]["t1"])
+        self.assertIn("t2", m["quarantined"])  # other slot untouched
+        saved = _v_load()
+        self.assertIn("t1", saved["pending"])
+        self.assertIn("t2", saved["quarantined"])
+
+    def test_unquarantine_nothing_to_restore(self):
+        m = {"pending": {}, "done": {}, "quarantined": {}, "yt_backlog": {}}
+        self.assertEqual(run.unquarantine_slot(m, "morning"), 0)
+        self.assertEqual(m["quarantined"], {})
+
+    def test_quarantined_entry_untouched_without_unquarantine(self):
+        # Flag off: process_vault never touches quarantined entries —
+        # they stay quarantined and block nothing.
+        m = self._seed_quarantined("t1", "morning")
+        state = {"posted": {}}
+        stuck = run.process_vault(m, state, "morning")
+        self.assertEqual(stuck, 0)
+        self.assertIn("t1", m["quarantined"])
+        self.assertEqual(m["pending"], {})
+        self.assertEqual(state["posted"], {})
+
+    def test_unquarantined_entry_retries_only_missing_platform(self):
+        # Facebook + YouTube already done, only Instagram missing: the
+        # restored entry retries Instagram only, then finishes.
+        m = self._seed_quarantined("t1", "morning")
+        e = m["quarantined"]["t1"]
+        e["platforms"]["facebook"] = {"status": "done", "id": "fb-1",
+                                      "error": None}
+        e["platforms"]["youtube"] = {"status": "done", "id": "yt-1",
+                                     "error": None}
+        globals()["FB_SOURCE_URL"] = None  # no fb-source: straight to fallback
+        run.unquarantine_slot(m, "morning")
+        state = {"posted": {}}
+        stuck = run.process_vault(m, state, "morning")
+        self.assertEqual(stuck, 0)
+        self.assertEqual(m["pending"], {})
+        self.assertIn("t1", m["done"])
+        self.assertIn("t1", state["posted"])
+        self.assertEqual(state["posted"]["t1"]["results"]["instagram"],
+                         "ig-1")
+
+
 if __name__ == "__main__":
     unittest.main()
