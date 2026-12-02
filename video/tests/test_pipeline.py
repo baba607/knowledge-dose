@@ -63,6 +63,23 @@ def _rel_delete(rid, tag):
     RELEASE_CALLS.append(("delete", rid, tag))
 
 
+HOST_RELEASE_CALLS = []  # ("create", repo, path) / ("delete", repo, rid, tag)
+HOST_RELEASE_FAIL = False  # tests set this to make the host-repo upload raise
+HOST_RELEASE_URL = ("https://github.com/baba607/knowledge-dose-videos/"
+                    "releases/download/tmp-1/video.mp4")
+
+
+def _host_rel_create(repo, token, p):
+    HOST_RELEASE_CALLS.append(("create", repo, p))
+    if HOST_RELEASE_FAIL:
+        raise RuntimeError("host repo boom")
+    return (2, "host-tag", HOST_RELEASE_URL)
+
+
+def _host_rel_delete(repo, token, rid, tag):
+    HOST_RELEASE_CALLS.append(("delete", repo, rid, tag))
+
+
 NORMALIZE_CALLS = []  # vault paths passed to _normalize_for_instagram
 UPLOAD_CALLS = []  # normalized paths passed to public_host.upload
 UPLOAD_FAIL = False  # tests set this to make the public upload raise
@@ -105,7 +122,10 @@ def _fake_video_source_url(vid):
 _mkmod("make_video", build=_build)
 _mkmod("gh_release",
        create_public_copy=_rel_create,
-       delete_public_copy=_rel_delete)
+       delete_public_copy=_rel_delete,
+       create_public_copy_in_repo=_host_rel_create,
+       delete_public_copy_in_repo=_host_rel_delete,
+       HOST_REPO="baba607/knowledge-dose-videos")
 _mkmod("public_host", upload=_fake_upload)
 _mkmod("publish_fb", publish=_pub("facebook", "fb-1"),
        video_source_url=_fake_video_source_url,
@@ -203,14 +223,28 @@ class Base(unittest.TestCase):
     def setUp(self):
         CALLS.clear()
         RELEASE_CALLS.clear()
+        HOST_RELEASE_CALLS.clear()
         NORMALIZE_CALLS.clear()
         UPLOAD_CALLS.clear()
         FB_UNPUBLISHED_CALLS.clear()
         FB_UNPUBLISHED_SOURCE_CALLS.clear()
         FB_UNPUBLISHED_SCRIPT.clear()
         globals()["UPLOAD_FAIL"] = False
+        globals()["HOST_RELEASE_FAIL"] = False
         globals()["FB_UNPUBLISHED_URL"] = None
         globals()["FB_UNPUBLISHED_FAIL"] = False
+        # VIDEO_HOST_TOKEN is unset unless a test sets it: the
+        # release-public host step must be deterministic in the suite
+        # no matter what the machine's env holds.
+        _orig_host_token = os.environ.pop("VIDEO_HOST_TOKEN", None)
+
+        def _restore_host_token():
+            if _orig_host_token is None:
+                os.environ.pop("VIDEO_HOST_TOKEN", None)
+            else:
+                os.environ["VIDEO_HOST_TOKEN"] = _orig_host_token
+
+        self.addCleanup(_restore_host_token)
         FAIL.clear()
         FAIL_COMMENTS.clear()
         # The unpublished-source poll sleeps 10 s between tries in
@@ -424,17 +458,25 @@ class TestIgFlow(Base):
     normalize the video to Instagram-safe params and retry once per
     host, in order: (1) fb-unpublished — the normalized file uploaded
     to the Page as an UNPUBLISHED video, Instagram fetches its
-    Meta-hosted source URL; (2) public host (tmpfiles.org, then
-    catbox); (3) the temp GitHub release, only as a last resort when
-    the public upload fails: its asset URLs 404 for this PRIVATE repo
-    (verified 2026-12-02), so it is never tried first. 2026-12-01/02:
-    both runs failed IG with 2207076 on the old files (yuvj420p,
-    24 kHz mono, no faststart) while FB and YT succeeded; runs #5/#6
-    proved the fb-source URL alone does not fix an old-encoding file,
-    hence the normalize+rehost fallback. Runs #9/#10/#11 (2026-12-02)
-    then failed three straight times with 2207085 on the tmpfiles.org
-    host — Meta's "Generic Internal Error" — so the fb-unpublished
-    host (normalized file + Meta host) goes first now."""
+    Meta-hosted source URL; (2) release-public — temp GitHub Release
+    in the separate PUBLIC host repo (baba607/knowledge-dose-videos,
+    via VIDEO_HOST_TOKEN): GitHub's CDN is fast and serves Range
+    requests, which is what Meta's fetcher needs — the same normalized
+    file posted in 55 s from the fast muse.ai host on 2026-12-02
+    after failing 8/8 from tmpfiles.org. Skipped cleanly when the
+    token is missing/empty, and the temp release is deleted right
+    after the attempt; (3) public host (tmpfiles.org, then catbox);
+    (4) the temp GitHub release in this repo, only as a last resort
+    when the public upload fails: its asset URLs 404 for this PRIVATE
+    repo (verified 2026-12-02), so it is never tried first.
+    2026-12-01/02: both runs failed IG with 2207076 on the old files
+    (yuvj420p, 24 kHz mono, no faststart) while FB and YT succeeded;
+    runs #5/#6 proved the fb-source URL alone does not fix an
+    old-encoding file, hence the normalize+rehost fallback. Runs
+    #9/#10/#11 (2026-12-02) then failed three straight times with
+    2207085 on the tmpfiles.org host — Meta's "Generic Internal
+    Error" — so the fb-unpublished host (normalized file + Meta host)
+    goes first now, with the public release host right behind it."""
 
     FB_URL = ("https://video.xx.fbcdn.net/v/t42.1790-2/123456.mp4"
               "?oh=abc&oe=def")
@@ -674,6 +716,133 @@ class TestIgFlow(Base):
         self.assertEqual(UPLOAD_CALLS, [])
         self.assertEqual(RELEASE_CALLS, [])
         self.assertEqual(e["platforms"]["instagram"]["status"], "pending")
+
+    # -- release-public host (separate PUBLIC repo, VIDEO_HOST_TOKEN) --
+
+    def _set_host_token(self):
+        os.environ["VIDEO_HOST_TOKEN"] = "fake-token"
+
+    def test_2207076_falls_back_to_release_public_first(self):
+        # fb-unpublished fails; the normalized file is served from a
+        # temp release in the PUBLIC host repo BEFORE tmpfiles/catbox
+        # are tried — and that release is deleted right after.
+        self._set_host_token()
+        self._set_fb_url(self.FB_URL)
+        globals()["FB_UNPUBLISHED_FAIL"] = True
+        self.ig_script = [self.ERR_2207076, "ig-1"]
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.ig_urls, [self.FB_URL, HOST_RELEASE_URL])
+        self.assertEqual(NORMALIZE_CALLS, ["/nonexistent.mp4"])
+        self.assertEqual(HOST_RELEASE_CALLS,
+                         [("create", "baba607/knowledge-dose-videos",
+                           "/tmp/fake-normalized.mp4"),
+                          ("delete", "baba607/knowledge-dose-videos",
+                           2, "host-tag")])
+        self.assertEqual(UPLOAD_CALLS, [])  # public host never tried
+        self.assertEqual(RELEASE_CALLS, [])  # private-repo release unused
+        self.assertEqual(e["platforms"]["instagram"]["status"], "done")
+
+    def test_release_public_failure_falls_through_to_tmpfiles(self):
+        # The host-repo upload itself fails: the chain continues to
+        # the public host (tmpfiles.org, then catbox) as before.
+        self._set_host_token()
+        self._set_fb_url(self.FB_URL)
+        globals()["FB_UNPUBLISHED_FAIL"] = True
+        globals()["HOST_RELEASE_FAIL"] = True
+        self.ig_script = [self.ERR_2207076, "ig-1"]
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.ig_urls, [self.FB_URL, self.CATBOX_URL])
+        self.assertEqual(HOST_RELEASE_CALLS,
+                         [("create", "baba607/knowledge-dose-videos",
+                           "/tmp/fake-normalized.mp4")])
+        self.assertEqual(UPLOAD_CALLS, ["/tmp/fake-normalized.mp4"])
+        self.assertEqual(RELEASE_CALLS, [])
+        self.assertEqual(e["platforms"]["instagram"]["status"], "done")
+
+    def test_release_public_2207085_falls_through_to_tmpfiles(self):
+        # The release-public attempt fails with a PROCESSING error
+        # (2207085, the tmpfiles.org failure mode): the chain
+        # continues to the public host, and the host release is still
+        # deleted afterwards.
+        self._set_host_token()
+        self._set_fb_url(self.FB_URL)
+        globals()["FB_UNPUBLISHED_FAIL"] = True
+        self.ig_script = [self.ERR_2207076, self.ERR_2207085, "ig-1"]
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.ig_urls,
+                         [self.FB_URL, HOST_RELEASE_URL, self.CATBOX_URL])
+        self.assertEqual(HOST_RELEASE_CALLS,
+                         [("create", "baba607/knowledge-dose-videos",
+                           "/tmp/fake-normalized.mp4"),
+                          ("delete", "baba607/knowledge-dose-videos",
+                           2, "host-tag")])
+        self.assertEqual(UPLOAD_CALLS, ["/tmp/fake-normalized.mp4"])
+        self.assertEqual(RELEASE_CALLS, [])
+        self.assertEqual(e["platforms"]["instagram"]["status"], "done")
+
+    def test_release_public_non_processing_error_propagates(self):
+        # Auth / container-creation failure on the release-public
+        # attempt must propagate untouched: no public host, no
+        # private-repo release — but the host release is still
+        # deleted before the error surfaces.
+        self._set_host_token()
+        self._set_fb_url(self.FB_URL)
+        globals()["FB_UNPUBLISHED_FAIL"] = True
+        self.ig_script = [self.ERR_2207076, RuntimeError(
+            "IG container failed: {'error': {'message': 'OAuthException'}}")]
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertFalse(ok)
+        self.assertEqual(self.ig_urls, [self.FB_URL, HOST_RELEASE_URL])
+        self.assertEqual(HOST_RELEASE_CALLS,
+                         [("create", "baba607/knowledge-dose-videos",
+                           "/tmp/fake-normalized.mp4"),
+                          ("delete", "baba607/knowledge-dose-videos",
+                           2, "host-tag")])
+        self.assertEqual(UPLOAD_CALLS, [])
+        self.assertEqual(RELEASE_CALLS, [])
+        self.assertEqual(e["platforms"]["instagram"]["status"], "pending")
+
+    def test_missing_video_host_token_skips_release_public(self):
+        # VIDEO_HOST_TOKEN unset (Base.setUp pops it): the host step
+        # is skipped cleanly — no crash, straight to the public host.
+        self._set_fb_url(self.FB_URL)
+        globals()["FB_UNPUBLISHED_FAIL"] = True
+        self.ig_script = [self.ERR_2207076, "ig-1"]
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.ig_urls, [self.FB_URL, self.CATBOX_URL])
+        self.assertEqual(HOST_RELEASE_CALLS, [])
+        self.assertEqual(UPLOAD_CALLS, ["/tmp/fake-normalized.mp4"])
+        self.assertEqual(RELEASE_CALLS, [])
+        self.assertEqual(e["platforms"]["instagram"]["status"], "done")
+
+    def test_empty_video_host_token_skips_release_public(self):
+        # An empty VIDEO_HOST_TOKEN behaves exactly like a missing one.
+        os.environ["VIDEO_HOST_TOKEN"] = ""
+        self._set_fb_url(self.FB_URL)
+        globals()["FB_UNPUBLISHED_FAIL"] = True
+        self.ig_script = [self.ERR_2207076, "ig-1"]
+        m = {"pending": {}, "done": {}, "quarantined": {}}
+        e = self._fb_done_entry()
+        ok = run.publish_entry(m, "t1", e, "/nonexistent.mp4")
+        self.assertTrue(ok)
+        self.assertEqual(self.ig_urls, [self.FB_URL, self.CATBOX_URL])
+        self.assertEqual(HOST_RELEASE_CALLS, [])
+        self.assertEqual(UPLOAD_CALLS, ["/tmp/fake-normalized.mp4"])
+        self.assertEqual(e["platforms"]["instagram"]["status"], "done")
 
 
 class TestVaultFlow(Base):
