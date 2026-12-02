@@ -253,7 +253,7 @@ def publish_entry(manifest, topic_id, entry, video_path):
                         gh_release.delete_public_copy(rid, tag)
                     except Exception as ce:
                         warnings.append(f"ig temp-release cleanup: {ce}")
-            print("ig url: catbox")
+            print("ig url: public-host")
             media_id = publish_ig.publish(url, entry["caption"])
             print("ig fallback: normalized + rehosted")
             return media_id
@@ -588,6 +588,33 @@ def drain_yt_backlog(manifest, state):
         print(f"YT BACKLOG DONE: {topic_id} — YouTube par chadh gayi.")
 
 
+def unquarantine_slot(manifest, slot):
+    """Move this slot's quarantined entries back to pending so they can
+    be retried (attempts reset to 0, quarantine flags cleared). The
+    video file stays in the vault and the per-platform statuses are
+    kept — a retry only re-attempts the platforms still missing it
+    (e.g. Instagram only, when Facebook/YouTube are already done).
+    Returns how many entries were restored. The manifest is saved
+    only when something was actually restored."""
+    restored = []
+    for topic_id in list(manifest.get("quarantined", {})):
+        entry = manifest["quarantined"][topic_id]
+        if entry.get("slot") != slot:
+            continue
+        entry["attempts"] = 0
+        entry.pop("quarantined_at", None)
+        entry.pop("quarantine_reason", None)
+        manifest.setdefault("pending", {})[topic_id] = entry
+        del manifest["quarantined"][topic_id]
+        restored.append(topic_id)
+        print(f"unquarantined: {topic_id}")
+    if restored:
+        vault.save_manifest(manifest)
+    else:
+        print(f"unquarantine: nothing quarantined for slot={slot}")
+    return len(restored)
+
+
 def process_vault(manifest, state, slot):
     """Retry this slot's pending videos. Returns how many are STILL
     incomplete afterwards (those block new builds for the slot)."""
@@ -636,6 +663,11 @@ def main():
                     help="only retry this slot's vault entries; never build "
                     "a new video (manual Instagram retry without a "
                     "second video for the slot)")
+    ap.add_argument("--unquarantine", action="store_true",
+                    help="this slot's quarantined videos wapas pending me "
+                    "lao (attempts 0) taaki retry ho sake — --vault-only "
+                    "ke saath milakar sirf unhi ka retry hota hai, nayi "
+                    "video nahi banti")
     args = ap.parse_args()
 
     topics = load("topics.json")
@@ -694,6 +726,11 @@ def main():
     manifest = vault.load_manifest()
     manifest.setdefault("quarantined", {})
     manifest.setdefault("yt_backlog", {})
+    if args.unquarantine:
+        # Quarantined videos wapas pending me — iske baad process_vault
+        # unhe aam pending entry ki tarah retry karta hai (sirf missing
+        # platforms). Flag off ho to quarantined entries chhooi nahi jati.
+        unquarantine_slot(manifest, args.slot)
     drain_yt_backlog(manifest, state)
     for qid in manifest["quarantined"]:
         print(f"WARNING: {qid} is QUARANTINED in the vault (video safe, "
