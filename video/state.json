@@ -11,6 +11,38 @@
    "failures": [],
    "fingerprint": "400bee79dfd7ea0f",
    "comments": {}
+  },
+  "bermuda-triangle": {
+   "at": "2026-12-02T18:52:35+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1709198107390694",
+    "instagram": "18350281744248947",
+    "youtube": "EmSFBH1Ygu0"
+   },
+   "failures": [],
+   "fingerprint": "fe387e4919894ebf",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
+  },
+  "chalte-patthar": {
+   "at": "2026-12-02T18:54:42+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "4767386910162135",
+    "instagram": "18654140338017038",
+    "youtube": "nS0USoBik88"
+   },
+   "failures": [],
+   "fingerprint": "2f81e1eb29e7ce24",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
