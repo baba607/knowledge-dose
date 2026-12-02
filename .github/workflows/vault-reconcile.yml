@@ -1,0 +1,58 @@
+name: Vault Reconcile
+
+# One-off: mark a vault video's platform as posted outside the pipeline
+# (e.g. a diagnostic run published it) so the next daily run does not
+# post a duplicate. Manual dispatch only; never runs on schedule.
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic_id:
+        description: "Vault topic id (e.g. shahad-kabhi-kharab-nahi)"
+        required: true
+        type: string
+      platform:
+        description: "Platform to mark done"
+        required: true
+        type: choice
+        options:
+          - facebook
+          - instagram
+          - youtube
+      post_id:
+        description: "Published post/video ID or permalink"
+        required: true
+        type: string
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -q -r video/requirements.txt
+
+      - name: Reconcile vault entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python video/scripts/reconcile_manual_post.py "${{ inputs.topic_id }}" "${{ inputs.platform }}" "${{ inputs.post_id }}"
+
+      - name: Save state
+        run: |
+          git config user.name "knowledge-dose-bot"
+          git config user.email "actions@github.com"
+          git add video/state.json video/topics_db.json
+          if git diff --cached --quiet; then
+            echo "nothing new to commit"
+            exit 0
+          fi
+          git commit -m "chore: vault reconcile ${{ inputs.topic_id }} ${{ inputs.platform }} [skip ci]"
+          git push || (git pull --rebase origin main && git push)
