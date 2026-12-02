@@ -87,9 +87,6 @@ def entry_platforms(entry):
             "threads", {"status": "pending", "id": None, "error": None})
         plats.append("threads")
     return plats
-YT_TAGS = ["Knowledge Dose", "Hindi Facts", "Gyaan", "Rahasya"]
-
-
 def load(name):
     with open(os.path.join(ROOT, name), encoding="utf-8") as f:
         return json.load(f)
@@ -128,14 +125,17 @@ def script_ready_left(topics, posted_ids, slot):
                if t["slot"] == slot and t["id"] not in posted_ids and t.get("script"))
 
 
-def _topic_words(topic):
+def _topic_words(topic, use_script=False):
     """Significant words of THIS story, in order of first appearance
-    (title first, then hook): Devanagari words (3+ chars), Latin words
-    (4+ chars) and ALL-CAPS acronyms (BP, AI, UPI). Function words and
-    channel-generic words (hindi, facts, gyaan...) are dropped — they
-    would make useless tags (#Ka, #Hindi). The fallback never invents
-    hashtags/tags from a fixed list; two stories get different words."""
+    (title first, then hook, then — use_script ho to — the FULL script):
+    Devanagari words (3+ chars), Latin words (4+ chars) and ALL-CAPS
+    acronyms (BP, AI, UPI). Function words and channel-generic words
+    (hindi, facts, gyaan...) are dropped — they would make useless tags
+    (#Ka, #Hindi). The fallback never invents hashtags/tags from a
+    fixed list; two stories get different words."""
     text = f"{topic.get('title', '')} {topic.get('hook', '')}"
+    if use_script:
+        text += f" {topic.get('script', '')}"
     words, seen = [], set()
     for w in re.findall(r"[\u0900-\u097F]{3,}|[A-Za-z]+", text):
         low = w.lower()
@@ -152,6 +152,21 @@ def _topic_words(topic):
         seen.add(low)
         words.append(w)
     return words
+
+
+def _script_words(topic, limit=12):
+    """Significant words that appear ONLY in the script (not in the
+    title/hook) — the fallback's deeper content signal. Script ke
+    shabd title/hook ke shabdon se aage nahi aate, sirf unke baad."""
+    seen = {w.lower() for w in _topic_words(topic)}
+    out = []
+    for w in _topic_words(topic, use_script=True):
+        if w.lower() not in seen:
+            seen.add(w.lower())
+            out.append(w)
+        if len(out) >= limit:
+            break
+    return out
 
 
 # Hashtag/tag derivation stopwords — function words and generic filler
@@ -181,12 +196,6 @@ _TAG_STOP = {
     "hindi", "facts", "fact", "gyaan", "rahasya", "shorts", "short",
     "video", "knowledge", "dose",
 }
-
-
-def _topic_hashtags(topic, count=3):
-    """2-3 hashtags from the story's own words (#Shahad, #HighBP...).
-    Never a fixed paste: two different stories get different tags."""
-    return ["#" + w for w in _topic_words(topic)[:count]]
 
 
 def _starts_generic(text):
@@ -220,12 +229,13 @@ def _keyword_first_title(topic, day):
     return pick
 
 
-def fallback_tags(topic, limit=15):
+def fallback_tags(topic, limit=15, category=None):
     """Per-video YouTube tags for the no-AI fallback: the story's own
-    title/hook words (title phrase, hook phrase, significant words,
-    category phrase, brand, slot phrase) — not the static YT_TAGS
-    list. YT_TAGS is only the last-resort pad when derivation yields
-    fewer than 5 tags. Total stays inside YouTube's 480-char budget."""
+    title/hook words, then FULL-script words, then category phrase,
+    brand and slot phrase — never a fixed generic list. Fewer than 5
+    tags are fine when the content genuinely yields fewer; unrelated
+    generic tags are never padded in. Total stays inside YouTube's
+    480-char budget."""
     words = _topic_words(topic)
     tags, seen = [], set()
 
@@ -244,60 +254,170 @@ def fallback_tags(topic, limit=15):
         add(hook)
     for w in words:
         add(w)
+    cat = (category or (topic.get("category") or "")).strip().lower()
     cat_phrase = {"health": "health tips hindi",
                   "tech": "tech news hindi",
                   "daily": "daily life tips hindi",
-                  "facts": "interesting facts hindi"}.get(
-                      (topic.get("category") or "").strip().lower())
+                  "facts": "interesting facts hindi"}.get(cat)
     if cat_phrase:
         add(cat_phrase)
-    add("Knowledge Dose")
-    add("subah ka gyaan" if topic.get("slot") == "morning"
-        else "rahasya gyaan")
-    for t in YT_TAGS:  # last resort: pad up to 5 tags only
-        if len(tags) >= 5:
-            break
-        add(t)
-    while tags and len(", ".join(tags)) > 480:
-        tags.pop()
-    return tags[:limit]
+    for w in _script_words(topic):
+        add(w)
+    # Tail (brand + slot) kabhi trim me nahi kat-ti: pehle content tags
+    # ko limit tak chhota karo, phir tail jodo; 480-char trim bhi
+    # content hisse se hi kaat-ta hai.
+    tail = ["Knowledge Dose",
+            "subah ka gyaan" if topic.get("slot") == "morning"
+            else "rahasya gyaan"]
+    for t in tail:
+        if t.lower() in seen:
+            tags.remove(t)
+            seen.discard(t.lower())
+    tags = tags[:max(0, limit - len(tail))] + tail
+    while len(tags) > 2 and len(", ".join(tags)) > 480:
+        tags.pop(len(tags) - len(tail) - 1)
+    return tags
+
+
+def _phrase_hashtag(phrase):
+    """Search phrase se hashtag: pehle 2-3 significant shabd jodkar
+    ('high bp ke lakshan' -> '#HighBpLakshan', 'शहद के फायदे' ->
+    '#शहदफायदे'). Sirf content ke shabdon se banta hai."""
+    words = [w for w in re.findall(r"[\u0900-\u097F]{3,}|[A-Za-z]{2,}",
+                                   str(phrase or "")) if len(w) >= 2]
+    words = [w for w in words if w.lower() not in _TAG_STOP][:3]
+    if not words:
+        return ""
+    return "#" + "".join(w[:1].upper() + w[1:] if w.isascii() else w
+                         for w in words)
+
+
+def _ensure_title_keyword(title, keyword):
+    """Title main keyword se shuru ho — na ho to prepend karo (90 chars
+    ke andar fit ho to). Fallback ka title hamesha keyword-first."""
+    title = (title or "").strip()
+    kw = (keyword or "").strip()
+    if not kw or not title:
+        return title
+    low_t, low_k = title.lower(), kw.lower()
+    if low_t.startswith(low_k):
+        return title
+    toks = [w for w in re.split(r"\s+", low_k) if len(w) >= 3]
+    if toks and low_t.startswith(toks[0]):
+        return title
+    if len(kw) + 3 + len(title) <= 90:
+        return f"{kw} — {title}"
+    return title
+
+
+def platform_texts(topics, topic, category=None, when=None):
+    """Per-platform fallback metadata — AI fail ho to bhi har platform
+    ko uske hisaab se metadata mile, aur sab kuch IS video ke apne
+    content (title/hook/desc_extra/FULL script/category) se bana ho.
+    Koi fixed generic set nahi: common_hashtags, hashtag_pools aur
+    static YT_TAGS pad is path me bilkul istemal nahi hote. Sirf do
+    fixed tags allowed hain: #KnowledgeDose (brand) aur slot tag.
+    Returns the same dict shape as gen_meta.generate (yt_title,
+    yt_description, yt_tags, ig_caption, fb_caption, caption,
+    description, ig_hashtags, fb_hashtags, keywords, main_keyword,
+    question=None) so the caller treats AI and fallback identically."""
+    when = when or ist_now()
+    day = when.timetuple().tm_yday
+    cat = (category or (topic.get("category") or "")).strip().lower()
+    slot_tag = "#SubahKaGyaan" if topic.get("slot") == "morning" \
+        else "#RahasyaGyaan"
+    words = _topic_words(topic)
+    script_words = _script_words(topic)
+    # Main keyword: stored title (brand suffix ke bina) jab woh search
+    # phrase jaisa lage — generic opener ("क्या आप जानते हैं...") se
+    # shuru ho to hook hi main keyword hai, warna title keyword-first
+    # hi nahi hota. Aakhiri fallback: title/hook ke leading words.
+    title_clean = re.sub(r"\s*\|\s*Knowledge Dose\s*$", "",
+                         (topic.get("title") or "").strip())
+    hook = (topic.get("hook") or "").strip().rstrip("।.!? ")
+    if title_clean and not _starts_generic(title_clean):
+        main_keyword = title_clean
+    elif hook:
+        main_keyword = hook
+    else:
+        main_keyword = " ".join(words[:3])
+    keywords = [main_keyword]
+    if hook and hook.lower() != main_keyword.lower():
+        keywords.append(hook)
+    cat_phrase = {"health": "health tips hindi",
+                  "tech": "tech news hindi",
+                  "daily": "daily life tips hindi",
+                  "facts": "interesting facts hindi"}.get(cat)
+    if cat_phrase:
+        keywords.append(cat_phrase)
+    for w in script_words[:3]:
+        if w.lower() not in {k.lower() for k in keywords}:
+            keywords.append(w)
+    keywords = keywords[:8]
+    # Hashtags: brand + story words + keyword-derived + slot — har
+    # platform ke liye alag count (IG 8-12, FB 2-5, generic 5).
+    topic_tags = []
+    for w in (words + script_words):
+        t = "#" + w
+        if t.lower() not in {x.lower() for x in topic_tags}:
+            topic_tags.append(t)
+    topic_tags = topic_tags[:5]
+
+    def _dedup(items):
+        seen, out = set(), []
+        for t in items:
+            if t.lower() not in seen:
+                seen.add(t.lower())
+                out.append(t)
+        return out
+
+    kw_tags = []
+    for k in keywords[1:3]:
+        h = _phrase_hashtag(k)
+        if h:
+            kw_tags.append(h)
+    ig_tags = _dedup(["#KnowledgeDose"] + topic_tags + kw_tags
+                     + [slot_tag])[:12]
+    fb_tags = _dedup(["#KnowledgeDose"] + topic_tags[:2]
+                     + [slot_tag])[:5]
+    gen_tags = _dedup(["#KnowledgeDose"] + topic_tags[:3]
+                      + [slot_tag])
+    yt_tags = fallback_tags(topic, category=cat)
+    yt_title = _ensure_title_keyword(_keyword_first_title(topic, day),
+                                     main_keyword)
+    outro = topics["outro_line"]
+    first_line = f"{main_keyword} — {hook}" if hook else main_keyword
+    desc_extra = (topic.get("desc_extra") or "").strip()
+    script_ex = (topic.get("script") or "")[:240]
+    yt_description = (
+        f"{first_line}\n\n{desc_extra}\n\n{script_ex}...\n\n"
+        f"{outro}\nचैनल: {topics['handle']} (YouTube / Instagram / Facebook)\n"
+        f"{' '.join(_dedup(['#KnowledgeDose'] + topic_tags[:2] + [slot_tag]))}"
+    )
+    ig_caption = (
+        f"{first_line}\n\n{desc_extra}\n\n{outro}\n{' '.join(ig_tags)}"
+    )
+    fb_caption = (
+        f"{first_line}\n\n{desc_extra}\n\n{outro}\n{' '.join(fb_tags)}"
+    )
+    caption = (
+        f"{topic['hook']}\n\n{desc_extra}\n\n{outro}\n{' '.join(gen_tags)}"
+    )
+    return {"yt_title": yt_title, "yt_description": yt_description,
+            "yt_tags": yt_tags, "ig_caption": ig_caption,
+            "fb_caption": fb_caption, "caption": caption,
+            "description": yt_description,
+            "ig_hashtags": ig_tags, "fb_hashtags": fb_tags,
+            "keywords": keywords, "main_keyword": main_keyword,
+            "question": None}
 
 
 def texts(topics, topic, when=None):
-    """Dynamic caption/description/title, derived from THIS story:
-    hashtags = brand tags + 2-3 from the title/hook words + 1-2
-    rotating pool tags + slot tag; title keyword-first (stored title
-    or hook-led, day-alternated). No fixed paste — two stories get
-    different hashtags, and the pool rotation only fills the tail."""
-    when = when or ist_now()
-    day = when.timetuple().tm_yday
-    tags = list(topics["common_hashtags"])
-    tags += _topic_hashtags(topic, count=3)
-    pools = topics.get("hashtag_pools", {})
-    pool = pools.get("gyaan" if topic["slot"] == "morning" else "rahasya", [])
-    if pool:
-        start = (day + (0 if topic["slot"] == "morning" else 3)) % len(pool)
-        tags += [pool[(start + i) % len(pool)] for i in range(2)]
-    slot_tag = "#SubahKaGyaan" if topic["slot"] == "morning" else "#RahasyaGyaan"
-    tags.append(slot_tag)
-    # Dedup, order kept (a topic word can repeat a brand/pool tag).
-    seen, uniq = set(), []
-    for t in tags:
-        if t.lower() not in seen:
-            seen.add(t.lower())
-            uniq.append(t)
-    tags = uniq
-    caption = (
-        f"{topic['hook']}\n\n{topic['desc_extra']}\n\n"
-        f"{topics['outro_line']}\n{' '.join(tags)}"
-    )
-    description = (
-        f"{topic['desc_extra']}\n\n{topic['script'][:240]}...\n\n"
-        f"{topics['outro_line']}\nचैनल: {topics['handle']} (YouTube / Instagram / Facebook)\n"
-        f"{' '.join(tags)}"
-    )
-    yt_title = _keyword_first_title(topic, day)
-    return caption, description, yt_title
+    """Back-compat wrapper: (caption, description, yt_title). The real
+    fallback is platform_texts(); texts() sirf purana triple deta hai.
+    Dono ab content-derived hain — koi fixed hashtag/tag set nahi."""
+    m = platform_texts(topics, topic, when=when)
+    return m["caption"], m["yt_description"], m["yt_title"]
 
 
 def attempt(entry, name, fn):
@@ -380,7 +500,7 @@ def _fb_unpublished_source_url(tmp_path, entry):
         vid = publish_fb.upload_unpublished_video(
             publish_fb.PAGE_ID, tmp_path, None,
             entry.get("yt_title") or entry.get("title", "Knowledge Dose"),
-            entry["caption"])
+            entry.get("fb_caption") or entry["caption"])
     except Exception as e:
         print(f"ig fallback: fb-unpublished upload failed ({e})")
         return None
@@ -428,7 +548,7 @@ def publish_entry(manifest, topic_id, entry, video_path):
             if fb_url:
                 print("ig url: fb-unpublished")
                 try:
-                    media_id = publish_ig.publish(fb_url, entry["caption"])
+                    media_id = publish_ig.publish(fb_url, entry.get("ig_caption") or entry["caption"])
                     print("ig fallback: normalized + fb-unpublished")
                     return media_id
                 except Exception as e:
@@ -446,14 +566,14 @@ def publish_entry(manifest, topic_id, entry, video_path):
                 rid, tag, rel_url = gh_release.create_public_copy(
                     video_path)
                 try:
-                    return publish_ig.publish(rel_url, entry["caption"])
+                    return publish_ig.publish(rel_url, entry.get("ig_caption") or entry["caption"])
                 finally:
                     try:
                         gh_release.delete_public_copy(rid, tag)
                     except Exception as ce:
                         warnings.append(f"ig temp-release cleanup: {ce}")
             print("ig url: public-host")
-            media_id = publish_ig.publish(url, entry["caption"])
+            media_id = publish_ig.publish(url, entry.get("ig_caption") or entry["caption"])
             print("ig fallback: normalized + rehosted")
             return media_id
         finally:
@@ -484,7 +604,7 @@ def publish_entry(manifest, topic_id, entry, video_path):
         if fb_url:
             print("ig url: fb-source")
             try:
-                return publish_ig.publish(fb_url, entry["caption"])
+                return publish_ig.publish(fb_url, entry.get("ig_caption") or entry["caption"])
             except Exception as e:
                 if not _is_ig_processing_error(e):
                     raise
@@ -504,11 +624,13 @@ def publish_entry(manifest, topic_id, entry, video_path):
 
     plats = entry_platforms(entry)
     jobs = {
-        "facebook": lambda: publish_fb.publish(video_path, entry["caption"]),
+        "facebook": lambda: publish_fb.publish(
+            video_path, entry.get("fb_caption") or entry["caption"]),
         "instagram": ig_flow,
         "youtube": lambda: publish_yt.publish(
-            video_path, entry["yt_title"], entry["description"],
-            entry.get("yt_tags") or YT_TAGS),
+            video_path, entry["yt_title"],
+            entry.get("yt_description") or entry["description"],
+            entry.get("yt_tags") or []),
         "threads": threads_flow,
     }
     for name in plats:
@@ -760,8 +882,9 @@ def drain_yt_backlog(manifest, state):
             video_path = vault.get_video(entry["video_asset"],
                                          os.path.join(td, f"{topic_id}.mp4"))
             ok = attempt(entry, "youtube", lambda: publish_yt.publish(
-                video_path, entry["yt_title"], entry["description"],
-                entry.get("yt_tags") or YT_TAGS))
+                video_path, entry["yt_title"],
+                entry.get("yt_description") or entry["description"],
+                entry.get("yt_tags") or []))
             if not ok:
                 vault.save_manifest(manifest)
                 continue
@@ -977,8 +1100,11 @@ def main():
     workdir = os.path.join(ROOT, "build", f"{ist_now():%Y%m%d}-{args.slot}-{topic['id']}")
     built = make_video.build(topic, workdir)
 
-    # Metadata: Gemini har video ke hisaab se banata hai (dynamic);
-    # na mile to purani rotation wali fallback — post kabhi nahi rukti.
+    # Metadata: Gemini har video ke hisaab se banata hai (dynamic,
+    # per-platform); na mile to content-derived fallback — post kabhi
+    # nahi rukti. Dono raaston ke baad verify_seo() final check karta
+    # hai (title keyword-first, hashtags/tags traceable, IG/FB sets
+    # alag) — repair karke log karta hai, post kabhi block nahi karta.
     # Queue topics apni category + verification notes saath laate hain
     # (health -> medical-safety rules + disclaimer; facts -> accuracy
     # floor); rotation bank facts hi hai.
@@ -986,22 +1112,34 @@ def main():
                              category=queue_category or "facts",
                              safety_notes=queue_notes)
     if meta:
-        caption, description = meta["caption"], meta["description"]
-        yt_title, yt_tags = meta["yt_title"], meta["yt_tags"]
-        question = meta.get("question")
+        meta = gen_meta.verify_seo(meta, topic,
+                                   category=queue_category or "facts")
         print("metadata: Gemini dynamic (title/tags is video ke hisaab se)")
     else:
-        caption, description, yt_title = texts(topics, topic)
-        yt_tags = fallback_tags(topic)
-        question = None
-        print("metadata: fallback rotation (per-video tags)")
+        meta = platform_texts(topics, topic,
+                              category=queue_category or "facts")
+        meta = gen_meta.verify_seo(meta, topic,
+                                   category=queue_category or "facts")
+        print("metadata: fallback (per-platform, content-derived)")
+    caption = meta["caption"]
+    description = meta.get("yt_description") or meta["description"]
+    yt_title, yt_tags = meta["yt_title"], meta["yt_tags"]
+    question = meta.get("question")
+    print(f"seo check: title='{yt_title}' keyword='"
+          f"{meta.get('main_keyword', '')}' ig_tags="
+          f"{len(meta.get('ig_hashtags') or [])} fb_tags="
+          f"{len(meta.get('fb_hashtags') or [])} yt_tags={len(yt_tags)}")
     if built.get("music"):
         description += f"\n\n🎵 Background music: {built['music']}"
 
     # 3) Vault BEFORE publishing — the built video can no longer be lost.
     entry = {
         "slot": args.slot, "title": topic["title"], "yt_title": yt_title,
-        "caption": caption, "description": description, "yt_tags": yt_tags,
+        "caption": caption, "description": description,
+        "yt_description": description,
+        "ig_caption": meta.get("ig_caption") or caption,
+        "fb_caption": meta.get("fb_caption") or caption,
+        "yt_tags": yt_tags,
         "question": question,
         "fingerprint": fingerprint(topic),
         "attempts": 0,

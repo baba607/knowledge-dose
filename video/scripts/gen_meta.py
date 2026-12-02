@@ -158,14 +158,24 @@ Description extra: {topic['desc_extra']}
 Script: {topic['script']}{trend_line}{kw_line}{safety_block}
 
 SIRF ek JSON object do (koi extra text nahi):
-{{"yt_title": "...", "caption": "...", "description": "...", "tags": ["...", ...], "hashtags": ["#...", ...], "question": "..."}}
+{{"yt_title": "...", "yt_description": "...", "yt_tags": ["...", ...],
+  "ig_caption": "...", "fb_caption": "...",
+  "caption": "...", "description": "...",
+  "hashtags": ["#...", ...], "ig_hashtags": ["#...", ...], "fb_hashtags": ["#...", ...],
+  "keywords": ["...", ...], "question": "..."}}
 
 NIYAM (lazmi):
 - yt_title: Devanagari Hindi me, MAIN KEYWORD (upar diya ho to, warna kahani ka sabse important phrase) se shuru ho — YouTube search me title ke pehle shabd sabse zyada matter karte hain. Target 60 characters ya kam (search me ~60 characters poore dikhte hain), hard limit 90. "| Knowledge Dose" sirf tabhi jodo jab 60 ke andar fit ho. Curiosity gap aur numbers sirf tabhi jab script me sach me hon — jo baat script me nahi hai woh title me daalna MANA hai, jhootha clickbait MANA hai.
-- tags: 15-20 search phrases — is kahani ke sthan, naam, prashn par. Pehle 2-3 asal search phrases tags me shabd-shabd (verbatim) aane chahiye jab kahani par fit baithein. Devanagari Hindi + Hinglish + English ka mix.
+- keywords: is video ke main keyword + 4-7 related/audience search phrases — sab is kahani par fit baithne wale hon. Pehla keyword MAIN KEYWORD hi ho (upar diya ho to wahi, warna kahani ka sabse important phrase).
+- tags (yt_tags): 15-20 search phrases — is kahani ke sthan, naam, prashn par. Pehle 2-3 asal search phrases tags me shabd-shabd (verbatim) aane chahiye jab kahani par fit baithein. Devanagari Hindi + Hinglish + English ka mix.
 - hashtags: 5-8, is order me: (1) #KnowledgeDose pehla; (2) 2-3 is kahani ke apne shabdon/naamon se (topic-specific — har video me alag); (3) 1-2 upar diye asal search phrases se bane; (4) slot tag {slot_tag}. Ek hi hashtag set har video par chipkana MANA hai.
-- caption: pehli line hook wali ho, phir 2-3 chhoti lines, ant me ye line bilkul aisi: "{topics['outro_line']}" aur phir hashtags.
-- description: PEHLI LINE me main keyword + hook lazmi (YouTube/Google search me sirf pehli 2 lines dikhti hain). Phir 2-3 lines kahani ka saar, phir ek sawal jo comment ke liye uksaye, ant me hashtags.
+- ig_hashtags: Instagram ke liye 8-12 hashtags, is order me: (1) #KnowledgeDose pehla; (2) 4-5 is kahani ke apne shabdon/naamon se; (3) 1-2 asal search phrases se bane; (4) slot tag {slot_tag}. Ye set fb_hashtags se ALAG hona chahiye — ek hi list dono jagah chipkana MANA hai.
+- fb_hashtags: Facebook ke liye SIRF 2-5 hashtags — Facebook par zyada hashtags reach ghataate hain. Sirf: #KnowledgeDose, 1-2 is kahani ke apne shabd, slot tag {slot_tag} (zyada se zyada).
+- caption: pehli line hook wali ho, phir 2-3 chhoti lines, ant me ye line bilkul aisi: "{topics['outro_line']}" aur phir hashtags. (Ye generic caption hai — Threads aur purani entries ke liye.)
+- ig_caption: PEHLI LINE me main keyword + hook lazmi, phir 2-3 chhoti lines, ant me outro line, phir ig_hashtags. Instagram par pehli line hi feed me dikhti hai — keyword wahi hona chahiye.
+- fb_caption: PEHLI LINE me main keyword + hook lazmi, phir 2-3 conversational lines (jaise dost se baat kar rahe ho), ant me outro line, phir fb_hashtags (2-5 hi).
+- yt_description: PEHLI LINE me main keyword + hook lazmi (YouTube/Google search me sirf pehli 2 lines dikhti hain). Phir 2-3 lines kahani ka saar, phir ek sawal jo comment ke liye uksaye, ant me 3-5 hashtags.
+- description: yt_description jaisi hi, 3-5 lines — kahani ka saar aur ek sawal jo comment ke liye uksaye, ant me hashtags.
 - question: ek chhota sawal (1 line) jo is video par pehle comment ke roop me lagega aur logon ko jawab dene par uksayega — is kahani se juda ho, "?" par khatm ho."""
 
 
@@ -193,6 +203,40 @@ def _clean_hashtags(raw):
     return tags[:8]
 
 
+def _strip_trailing_tag_lines(text):
+    """Caption/description ke ant se hashtag-only lines hatao (taaki
+    platform ki apni hashtag list wahan chipkayi ja sake). Body bilkul
+    waisi ki waisi rehti hai — sirf aakhiri hashtag wali lines jaati
+    hain."""
+    lines = (text or "").rstrip().split("\n")
+    while lines:
+        toks = lines[-1].split()
+        if toks and all(t.startswith("#") for t in toks):
+            lines.pop()
+        else:
+            break
+    return "\n".join(lines).rstrip()
+
+
+def _with_tag_line(caption, tags):
+    """Body + ek aakhiri line me platform ke hashtags. Tags khaali hon
+    to body waisi ki waisi."""
+    body = _strip_trailing_tag_lines(caption)
+    if not tags:
+        return body
+    return body + "\n" + " ".join(tags)
+
+
+def _platform_hashtags(raw_list, fallback_list, cap):
+    """Platform ki hashtag list: AI ki list ho to wahi (saaf ki hui,
+    cap tak), na ho to generic hashtags list se. #KnowledgeDose hamesha
+    pehla — _clean_hashtags ye guarantee karta hai."""
+    tags = _clean_hashtags(raw_list)
+    if not tags:
+        tags = _clean_hashtags(fallback_list)
+    return tags[:cap]
+
+
 def _validate(raw, topics, keywords=None):
     if not isinstance(raw, dict):
         return None
@@ -201,7 +245,7 @@ def _validate(raw, topics, keywords=None):
         return None
     if "Knowledge Dose" not in title and len(title) <= 84:
         title += " | Knowledge Dose"
-    tags = _clean_tags(raw.get("tags"))
+    tags = _clean_tags(raw.get("yt_tags") or raw.get("tags"))
     if len(tags) < 5:
         return None
     hashtags = _clean_hashtags(raw.get("hashtags"))
@@ -224,9 +268,39 @@ def _validate(raw, topics, keywords=None):
         caption += "\n" + " ".join(hashtags)
     if "#KnowledgeDose" not in description:
         description += "\n" + " ".join(hashtags)
+    # Per-platform fields: AI ne diye hon to wahi, na diye hon to
+    # generic caption/description se degrade (purana AI output ya
+    # aadha output — kabhi reject nahi, sirf degrade). Hashtag lines
+    # platform ki apni list se dobara banti hain, taaki caption ka text
+    # aur list kabhi alag na hon; FB par 5 se zyada hashtags nahi.
+    ig_tags = _platform_hashtags(raw.get("ig_hashtags"), hashtags, 12)
+    fb_tags = _platform_hashtags(raw.get("fb_hashtags"), hashtags, 5)
+    ig_caption = str(raw.get("ig_caption") or "").strip()
+    if len(ig_caption) < 40:
+        ig_caption = caption
+    ig_caption = _with_tag_line(ig_caption, ig_tags)
+    fb_caption = str(raw.get("fb_caption") or "").strip()
+    if len(fb_caption) < 40:
+        fb_caption = caption
+    fb_caption = _with_tag_line(fb_caption, fb_tags)
+    yt_description = str(raw.get("yt_description") or "").strip()
+    if len(yt_description) < 40:
+        yt_description = description
+    ai_keywords = []
+    for k in raw.get("keywords") or []:
+        k = str(k).strip()
+        if k and k.lower() not in {x.lower() for x in ai_keywords}:
+            ai_keywords.append(k)
+    ai_keywords = ai_keywords[:8]
+    main_keyword = (str(keywords[0]).strip() if keywords else "") or \
+        (ai_keywords[0] if ai_keywords else "")
     meta = {"yt_title": title, "caption": caption,
             "description": description, "yt_tags": tags,
-            "main_keyword": (str(keywords[0]).strip() if keywords else "")}
+            "main_keyword": main_keyword,
+            "keywords": ai_keywords or [str(k) for k in (keywords or [])][:8],
+            "ig_caption": ig_caption, "fb_caption": fb_caption,
+            "yt_description": yt_description,
+            "ig_hashtags": ig_tags, "fb_hashtags": fb_tags}
     q = str(raw.get("question") or "").strip()
     if 10 <= len(q) <= 160:
         meta["question"] = q
@@ -308,12 +382,295 @@ def _ensure_keywords(meta, keywords, topic=None):
     return meta
 
 
+_BRAND_SLOT_TAGS = {"#knowledgedose", "#subahkagyaan", "#rahasyagyaan"}
+_CATEGORY_PHRASE = {"health": "health tips hindi",
+                    "tech": "tech news hindi",
+                    "daily": "daily life tips hindi",
+                    "facts": "interesting facts hindi"}
+
+
+_DEVA_TO_LATIN = {
+    # Devanagari consonants -> Roman skeleton sounds. AI aksar Devanagari
+    # shabdon ke Roman hashtag likhta hai (#Shahad) — skeleton match se
+    # woh traceable rehta hai, bina transliteration library ke.
+    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n",
+    "च": "ch", "छ": "ch", "ज": "j", "झ": "jh", "ञ": "n",
+    "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+    "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+    "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
+    "य": "y", "र": "r", "ल": "l", "व": "v",
+    "श": "sh", "ष": "sh", "स": "s", "ह": "h",
+    "क्ष": "ksh", "त्र": "tr", "ज्ञ": "gy",
+}
+
+
+def _deva_skeleton(word):
+    """Devanagari shabd ka consonant skeleton: शहद -> 'shhd'
+    (matra/virama/anusvara chhodkar, sirf vyanjan)."""
+    out = []
+    for ch in word:
+        if ch == "\u093c":  # nukta — pichle vyanjan ke saath, skip
+            continue
+        if ch in _DEVA_TO_LATIN:
+            out.append(_DEVA_TO_LATIN[ch])
+    return "".join(out)
+
+
+def _latin_skeleton(word):
+    """Roman shabd ka consonant skeleton: shahad -> 'shhd' (vowels
+    hatakar; Roman 'c' aam taur par क hota hai, isliye 'k')."""
+    w = word.lower().replace("c", "k")
+    return "".join(ch for ch in w if ch not in "aeiou")
+
+
+def _trace_words(topic, keywords, category=None):
+    """Is video ke apne shabd: title + hook + desc_extra + FULL script +
+    keywords + category phrase. Hashtag/tag ka har shabd isi set se
+    milna chahiye — bahar ka shabd matlab unrelated metadata.
+    Returns (words, squashed, skeletons): skeletons Devanagari shabdon
+    ke consonant skeleton hain, taaki Roman transliteration wale tags
+    (#Shahad) bhi traceable rahen."""
+    text = " ".join([str(topic.get("title") or ""),
+                     str(topic.get("hook") or ""),
+                     str(topic.get("desc_extra") or ""),
+                     str(topic.get("script") or "")]
+                    + [str(k) for k in (keywords or [])])
+    words = set(re.findall(r"[\u0900-\u097F]{2,}|[a-zA-Z]{2,}",
+                           text.lower()))
+    cat = _CATEGORY_PHRASE.get((category or "").strip().lower())
+    if cat:
+        words |= set(cat.split())
+    squashed = set()
+    for k in (keywords or []):
+        s = re.sub(r"[^0-9a-z\u0900-\u097F]", "", str(k).lower())
+        if len(s) >= 3:
+            squashed.add(s)
+    skeletons = set()
+    for w in words:
+        if re.search(r"[\u0900-\u097F]", w):
+            sk = _deva_skeleton(w)
+            if len(sk) >= 2:
+                skeletons.add(sk)
+    return words, squashed, skeletons
+
+
+def _word_ok(w, words, squashed, skeletons):
+    """Ek shabd is video se juda hai ya nahi: seedha shabd, keyword
+    phrase ka squashed roop, ya Roman transliteration (skeleton).
+    Plural roop (symptoms -> symptom) bhi chalta hai."""
+    low = str(w).lower()
+    if low in words or low in squashed:
+        return True
+    if low.endswith("s") and len(low) > 3:
+        if low[:-1] in words or low[:-1] in squashed:
+            return True
+    sk = _latin_skeleton(low)
+    if len(sk) >= 2 and sk in skeletons:
+        return True
+    if low.endswith("s") and len(low) > 3:
+        sk = _latin_skeleton(low[:-1])
+        return len(sk) >= 2 and sk in skeletons
+    return False
+
+
+def _split_camel(s):
+    """#HighBP -> [high, bp]; #Shahad -> [shahad]."""
+    return [p.lower() for p in
+            re.findall(r"[A-Z]+(?![a-z])|[A-Z][a-z]+|[a-z]+|[0-9]+", s)]
+
+
+def _tag_traceable(tag, words, squashed, skeletons=None):
+    """Hashtag is video se juda hai ya nahi: brand/slot hamesha allowed;
+    warna hashtag ka shabd (ya camelCase ke saare hisse) is video ke
+    shabdon me hona chahiye, ya poora hashtag kisi keyword phrase ka
+    squashed roop ho."""
+    t = str(tag).strip().lstrip("#")
+    if not t:
+        return False
+    low = t.lower()
+    if "#" + low in _BRAND_SLOT_TAGS:
+        return True
+    if low in words or low in squashed:
+        return True
+    # CamelCase split ORIGINAL case se — lowercase karne ke baad
+    # boundaries khatm ho jaati hain (#HighBP -> highbp ek shabd).
+    parts = _split_camel(t)
+    skeletons = skeletons or set()
+    if parts and all(_word_ok(p, words, squashed, skeletons)
+                     for p in parts if len(p) >= 2):
+        return True
+    return re.sub(r"[^0-9a-z\u0900-\u097F]", "", low) in squashed
+
+
+def _phrase_traceable(phrase, words, squashed, skeletons=None):
+    """Tag (phrase) is video se juda hai ya nahi: aadhe se zyada
+    significant shabd is video ke shabdon me hon, ya poora phrase kisi
+    keyword phrase ka squashed roop ho. Brand/slot phrases allowed."""
+    p = str(phrase).strip().lstrip("#")
+    if not p:
+        return False
+    low = p.lower()
+    if "#" + re.sub(r"\s+", "", low) in _BRAND_SLOT_TAGS:
+        return True
+    if re.sub(r"[^0-9a-z\u0900-\u097F]", "", low) in squashed:
+        return True
+    toks = [t for t in re.split(r"\s+", low) if len(t) >= 2]
+    if not toks:
+        return low in words
+    skeletons = skeletons or set()
+    hits = sum(1 for t in toks
+               if _word_ok(t, words, squashed, skeletons))
+    return hits >= max(1, len(toks) // 2)
+
+
+def _dedupe_keep_order(items):
+    seen, out = set(), []
+    for it in items:
+        if str(it).lower() not in seen:
+            seen.add(str(it).lower())
+            out.append(it)
+    return out
+
+
+def _starts_with_keyword(title, keyword):
+    """Title main keyword se shuru hai ya nahi — poora keyword, ya
+    uska pehla significant shabd (e.g. 'high bp ke lakshan' ke liye
+    'high')."""
+    t = (title or "").lower().strip()
+    k = (keyword or "").lower().strip()
+    if not k:
+        return True
+    if t.startswith(k):
+        return True
+    toks = [w for w in re.split(r"\s+", k) if len(w) >= 3]
+    return bool(toks) and t.startswith(toks[0])
+
+
+def _verify_seo(meta, topic, keywords=None, category=None):
+    """Pre-publish SEO check + repair. Title keyword se shuru na ho to
+    prepend karo (90 chars ke andar fit ho to); unrelated
+    hashtags/tags hatao; duplicates hatao; IG aur FB ke hashtag sets
+    ek jaise hon to FB ko brand+slot+pehla topic tag tak chhota karo.
+    Repairs log hote hain. Ye function kabhi raise nahi karta — caller
+    verify_seo() use kare jo har exception ko warning me badal deta
+    hai. Post kabhi nahi rukti."""
+    meta = dict(meta)
+    kws = [str(k) for k in (meta.get("keywords") or [])] or \
+        [str(k) for k in (keywords or [])]
+    mk = str(meta.get("main_keyword") or (kws[0] if kws else "")).strip()
+    words, squashed, skeletons = _trace_words(topic, kws, category)
+    fixes = []
+    # (a) Title main keyword se shuru ho.
+    title = str(meta.get("yt_title") or "").strip()
+    if mk and title and not _starts_with_keyword(title, mk):
+        if len(mk) + 3 + len(title) <= 90:
+            meta["yt_title"] = f"{mk} — {title}"
+            fixes.append("title: keyword prepended")
+        else:
+            fixes.append("title: keyword missing, too long to prepend")
+    if title and len(title) > 90:
+        fixes.append("title: over 90 chars (left as-is)")
+    # (b)+(d) Hashtags: sirf traceable + deduped; IG cap 12, FB cap 5.
+    for key, cap in (("ig_hashtags", 12), ("fb_hashtags", 5)):
+        tags = meta.get(key)
+        if tags is None:
+            continue
+        kept = _dedupe_keep_order(
+            [t for t in tags if _tag_traceable(t, words, squashed, skeletons)])
+        if not kept:
+            kept = ["#KnowledgeDose"]
+        if len(kept) > cap:
+            kept = kept[:cap]
+        if kept != list(tags):
+            fixes.append(f"{key}: {len(tags)} -> {len(kept)}")
+        meta[key] = kept
+    # (e) IG aur FB ke hashtag sets ek jaise na hon.
+    ig = {str(t).lower() for t in (meta.get("ig_hashtags") or [])}
+    fb = {str(t).lower() for t in (meta.get("fb_hashtags") or [])}
+    if ig and fb and ig == fb:
+        kept = [t for t in (meta.get("fb_hashtags") or [])
+                if str(t).lower() in _BRAND_SLOT_TAGS]
+        for t in (meta.get("fb_hashtags") or []):
+            if len(kept) >= 3:
+                break
+            if str(t).lower() not in _BRAND_SLOT_TAGS \
+                    and str(t).lower() not in {x.lower() for x in kept}:
+                kept.append(t)
+        meta["fb_hashtags"] = kept[:3]
+        fixes.append("fb_hashtags: identical to IG, trimmed to brand+slot+topic")
+    # Captions ki trailing hashtag lines dobara banao (filtered lists se).
+    for cap_key, tag_key in (("ig_caption", "ig_hashtags"),
+                             ("fb_caption", "fb_hashtags")):
+        cap = meta.get(cap_key)
+        if cap:
+            meta[cap_key] = _with_tag_line(
+                cap, meta.get(tag_key) or [])
+    # Generic caption ki hashtags bhi filter karo.
+    if meta.get("caption"):
+        found = re.findall(r"#[\w\u0900-\u097F]+", meta["caption"])
+        kept = _dedupe_keep_order(
+            [t for t in found if _tag_traceable(t, words, squashed, skeletons)])
+        if kept:
+            meta["caption"] = _with_tag_line(meta["caption"], kept)
+    # YT description ki trailing hashtag line bhi filter karo (ho to).
+    if meta.get("yt_description"):
+        found = re.findall(r"#[\w\u0900-\u097F]+", meta["yt_description"])
+        if found:
+            kept = _dedupe_keep_order(
+                [t for t in found if _tag_traceable(t, words, squashed, skeletons)])[:5]
+            if kept:
+                meta["yt_description"] = _with_tag_line(
+                    meta["yt_description"], kept)
+    # (c) Tags: sirf traceable + deduped; main keyword lazmi pehle.
+    tags = meta.get("yt_tags")
+    if tags is not None:
+        kept = _dedupe_keep_order(
+            [t for t in tags if _phrase_traceable(t, words, squashed, skeletons)])
+        if mk and not any(str(t).lower() == mk.lower() for t in kept) \
+                and _phrase_traceable(mk, words, squashed, skeletons):
+            kept.insert(0, mk)
+        kept = _clean_tags(kept)
+        if kept != list(tags):
+            fixes.append(f"yt_tags: {len(tags)} -> {len(kept)}")
+        meta["yt_tags"] = kept
+    # Description ki pehli line me keyword ho — sirf warning, rewrite
+    # nahi (AI ki prose ko code se badalna galat dawa bana sakta hai).
+    desc = str(meta.get("yt_description") or meta.get("description") or "")
+    if mk and desc:
+        first = desc.split("\n")[0].lower()
+        if not _starts_with_keyword(first, mk):
+            fixes.append("description: first line lacks keyword (left as-is)")
+    if fixes:
+        print("seo check: " + "; ".join(fixes))
+    else:
+        print("seo check: ok (no repairs)")
+    return meta
+
+
+def verify_seo(meta, topic, keywords=None, category=None):
+    """Pre-publish SEO check (see _verify_seo). NEVER raises and NEVER
+    blocks a post — worst case it logs a warning and returns the
+    metadata unchanged."""
+    if not isinstance(meta, dict):
+        return meta
+    try:
+        return _verify_seo(meta, topic, keywords, category)
+    except Exception as e:
+        print(f"[WARN] seo check skipped ({e}) — publishing with "
+              "best available metadata")
+        return meta
+
+
 def generate(topics, topic, category=None, safety_notes=None):
-    """Returns {yt_title, caption, description, yt_tags, main_keyword}
-    or None. main_keyword is the top real searched phrase for this
-    video ("" when keyword research found none) — the prompt asks the
-    title to lead with it and the description's first line to carry it.
-    Provider chain: Gemini, then Groq (both free), then None —
+    """Returns {yt_title, yt_description, yt_tags, ig_caption,
+    fb_caption, caption, description, ig_hashtags, fb_hashtags,
+    keywords, main_keyword, question?} or None. Per-platform fields:
+    YouTube title/description/tags, Instagram caption (8-12 hashtags),
+    Facebook caption (2-5 hashtags) — har platform ke liye alag, ek hi
+    copy-paste nahi. main_keyword is the top real searched phrase for
+    this video ("" when keyword research found none) — the prompt asks
+    the title to lead with it and the description's first line to carry
+    it. Provider chain: Gemini, then Groq (both free), then None —
     the caller falls back to deterministic rotation. Never raises.
     `category` / `safety_notes` (from the topic DB) inject the
     medical-safety rules and disclaimer requirement for health topics
