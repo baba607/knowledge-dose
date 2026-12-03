@@ -105,8 +105,37 @@ class TestFetchMusic(unittest.TestCase):
         def boom(url, dest):
             raise RuntimeError("429")
         with mock.patch.object(make_video, "_download", boom):
-            got = make_video.fetch_music({"slot": "morning"}, self.workdir)
+            # Openverse is the last-resort music source — keep this
+            # test offline too.
+            with mock.patch.object(make_video.stock_media,
+                                   "fetch_openverse_audio",
+                                   return_value=[]):
+                got = make_video.fetch_music({"slot": "morning"},
+                                             self.workdir)
         self.assertIsNone(got)
+
+    def test_openverse_audio_is_last_resort(self):
+        tracks = [{"name": "Sirf Missing", "credit": "C9",
+                   "slots": ["morning"], "file": "music/nope.oga.b64",
+                   "url": "https://example.invalid/nope.oga"}]
+        manifest = os.path.join(self.tmp.name, "assets", "music.json")
+        with open(manifest, "w") as f:
+            json.dump({"tracks": tracks}, f)
+        ov = os.path.join(self.workdir, "ov.wav")
+        _make_audio(ov)
+        credit = '"Calm Drone" by FreePD (CC0, Openverse)'
+
+        def boom(url, dest):
+            raise RuntimeError("429")
+        with mock.patch.object(make_video, "_download", boom):
+            with mock.patch.object(
+                    make_video.stock_media, "fetch_openverse_audio",
+                    return_value=[{"path": ov, "credit": credit}]):
+                got = make_video.fetch_music({"slot": "morning"},
+                                             self.workdir)
+        self.assertIsNotNone(got)
+        self.assertEqual(got["credit"], credit)
+        self.assertEqual(got["path"], ov)
 
 
 class TestMixFilter(unittest.TestCase):

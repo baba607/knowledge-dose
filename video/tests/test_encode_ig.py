@@ -73,14 +73,14 @@ class EncodeIgBase(unittest.TestCase):
                 f.write(b"fake-out")
         return ""
 
-    def _run_build(self):
+    def _run_build(self, duration=10.0, clips=None):
         topic = {"id": "t1", "title": "Test topic",
                  "hook": "Test hook", "script": "Ek chhota test script.",
                  "image_query": "test", "stock_query": "test"}
         patches = [
             mock.patch.object(make_video, "sh", self._fake_sh),
             mock.patch.object(make_video, "synthesize_sentences",
-                              lambda *a: (10.0, [])),
+                              lambda *a: (duration, [])),
             mock.patch.object(make_video, "choose_captions",
                               lambda *a: (self.sub, False)),
             mock.patch.object(make_video, "fetch_images",
@@ -89,12 +89,28 @@ class EncodeIgBase(unittest.TestCase):
                               lambda *a, **k: self.music),
             mock.patch.object(make_video, "hook_filter",
                               lambda *a: ""),
+            # build() now fetches clips whenever stock_query is set
+            # (free no-key providers) — keep this test offline.
+            mock.patch.object(make_video.stock_media, "fetch_clips",
+                              lambda *a, **k: list(clips or [])),
         ]
         for p in patches:
             p.start()
         self.addCleanup(lambda: [p.stop() for p in patches])
         out = make_video.build(topic, os.path.join(self.tmp, "work"))
         return out
+
+    def _seg_durations(self):
+        """{-t value per segN.mp4} from the recorded ffmpeg calls."""
+        durs = {}
+        for c in self.calls:
+            if not c or c[0] != "ffmpeg":
+                continue
+            out = c[-1]
+            base = os.path.basename(out)
+            if base.startswith("seg") and base.endswith(".mp4"):
+                durs[base] = c[c.index("-t") + 1]
+        return durs
 
     def _final_encode_call(self):
         ffmpeg_calls = [c for c in self.calls if c and c[0] == "ffmpeg"]
@@ -122,6 +138,122 @@ class TestFinalEncodeIgSafe(EncodeIgBase):
         self._run_build()
         final = self._final_encode_call()
         self.assertIn("-filter_complex", final)
+
+
+class TestClipSegmentCap(EncodeIgBase):
+    def test_clip_segment_capped_at_6s(self):
+        # 20s narration, 2 photos + 1 clip -> 3 segments of 6.67s.
+        # The clip is capped at 6.00s and the 0.67s leftover goes to
+        # the two photo segments (7.00s each) — total stays 20s.
+        clip = os.path.join(self.tmp, "clip0.mp4")
+        with open(clip, "wb") as f:
+            f.write(b"fake-clip")
+        self._run_build(duration=20.0, clips=[clip])
+        durs = self._seg_durations()
+        self.assertEqual(durs.get("seg0.mp4"), "7.00")
+        self.assertEqual(durs.get("seg1.mp4"), "6.00")
+        self.assertEqual(durs.get("seg2.mp4"), "7.00")
+
+    def test_clip_audio_muted(self):
+        clip = os.path.join(self.tmp, "clip0.mp4")
+        with open(clip, "wb") as f:
+            f.write(b"fake-clip")
+        self._run_build(duration=20.0, clips=[clip])
+        clip_calls = [c for c in self.calls
+                      if c and c[0] == "ffmpeg"
+                      and c[-1].endswith("seg1.mp4")]
+        self.assertEqual(len(clip_calls), 1)
+        self.assertIn("-an", clip_calls[0])
+
+    def test_short_clip_segment_not_capped(self):
+        # 10s narration -> 3.33s segments, under the cap: no change.
+        clip = os.path.join(self.tmp, "clip0.mp4")
+        with open(clip, "wb") as f:
+            f.write(b"fake-clip")
+        self._run_build(duration=10.0, clips=[clip])
+        durs = self._seg_durations()
+        self.assertEqual(durs.get("seg1.mp4"), "3.33")
+
+    def test_bad_clip_falls_back_to_photo_not_build_failure(self):
+        # A clip that fails to encode must NOT kill the build: its
+        # segment is rebuilt from a photo (Ken Burns, old path) and
+        # the video still completes with the same durations.
+        clip = os.path.join(self.tmp, "clip0.mp4")
+        with open(clip, "wb") as f:
+            f.write(b"fake-clip")
+        with mock.patch.object(
+                make_video, "seg_from_clip",
+                side_effect=RuntimeError("ffmpeg boom")):
+            out = self._run_build(duration=10.0, clips=[clip])
+        self.assertTrue(os.path.exists(out["video"]))
+        seg1 = os.path.join(self.tmp, "work", "seg1.mp4")
+        self.assertTrue(os.path.exists(seg1))
+        # seg1 was built by seg_from_image (zoompan), not seg_from_clip.
+        seg1_calls = [c for c in self.calls
+                      if c and c[0] == "ffmpeg"
+                      and c[-1].endswith("seg1.mp4")]
+        self.assertEqual(len(seg1_calls), 1)
+        self.assertIn("-loop", seg1_calls[0])
+        self.assertTrue(any("zoompan" in a for a in seg1_calls[0]))
+        durs = self._seg_durations()
+        self.assertEqual(durs.get("seg1.mp4"), "3.33")
+
+
+class TestImageFallbackChain(EncodeIgBase):
+    """Commons < 2 photos -> Openverse, then Cloudflare, then
+    Pollinations — in that order, stopping as soon as 2 are reached."""
+
+    def _fake_img(self, name):
+        p = os.path.join(self.tmp, name)
+        with open(p, "wb") as f:
+            f.write(b"fake-jpg")
+        return p
+
+    def test_openverse_first_stops_chain(self):
+        self.images = self.images[:1]  # Commons gives only 1 photo
+        ov = self._fake_img("ov.jpg")
+        with mock.patch.object(make_video.stock_media,
+                               "fetch_openverse_images",
+                               return_value=[ov]) as ov_fn, \
+             mock.patch.object(make_video.stock_media,
+                               "fetch_cloudflare_images") as cf_fn, \
+             mock.patch.object(make_video.stock_media,
+                               "fetch_ai_images") as ai_fn:
+            self._run_build()
+        ov_fn.assert_called_once()
+        cf_fn.assert_not_called()
+        ai_fn.assert_not_called()
+
+    def test_cloudflare_used_when_openverse_empty(self):
+        self.images = self.images[:1]
+        cf = self._fake_img("cf.jpg")
+        with mock.patch.object(make_video.stock_media,
+                               "fetch_openverse_images",
+                               return_value=[]) as ov_fn, \
+             mock.patch.object(make_video.stock_media,
+                               "fetch_cloudflare_images",
+                               return_value=[cf]) as cf_fn, \
+             mock.patch.object(make_video.stock_media,
+                               "fetch_ai_images") as ai_fn:
+            self._run_build()
+        ov_fn.assert_called_once()
+        cf_fn.assert_called_once()
+        ai_fn.assert_not_called()
+
+    def test_pollinations_is_last_resort(self):
+        self.images = self.images[:1]
+        ai = self._fake_img("ai.jpg")
+        with mock.patch.object(make_video.stock_media,
+                               "fetch_openverse_images",
+                               return_value=[]), \
+             mock.patch.object(make_video.stock_media,
+                               "fetch_cloudflare_images",
+                               return_value=[]), \
+             mock.patch.object(make_video.stock_media,
+                               "fetch_ai_images",
+                               return_value=[ai]) as ai_fn:
+            self._run_build()
+        ai_fn.assert_called_once()
 
 
 if __name__ == "__main__":

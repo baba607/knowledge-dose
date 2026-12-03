@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Offline tests for verify — no network, no secrets."""
+import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                        "scripts")
@@ -182,6 +184,158 @@ class TestVerify(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertTrue(result["reasons"])
         self.assertIn("verification_date", result)
+
+
+class TestFactcheckSearch(unittest.TestCase):
+    def _resp(self, payload):
+        class R:
+            status_code = 200
+            text = json.dumps(payload)
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return payload
+        return R()
+
+    def test_no_key_returns_empty_without_network(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with mock.patch("requests.get") as get:
+                self.assertEqual(verify.factcheck_search("shahad"), [])
+                get.assert_not_called()
+
+    def test_parses_claim_reviews(self):
+        payload = {"claims": [
+            {"text": "Honey never spoils",
+             "claimReview": [
+                 {"textualRating": "False",
+                  "publisher": {"name": "Snopes"},
+                  "url": "https://snopes.com/x"}]},
+            {"text": "Honey is sweet",
+             "claimReview": [
+                 {"textualRating": "True",
+                  "publisher": {"name": "AFP"},
+                  "url": "https://afp.com/y"}]}]}
+        with mock.patch.dict(os.environ,
+                             {"FACTCHECK_API_KEY": "k"}):
+            with mock.patch("requests.get",
+                            return_value=self._resp(payload)):
+                hits = verify.factcheck_search("honey never spoils")
+        self.assertEqual(len(hits), 2)
+        self.assertEqual(hits[0]["rating"], "False")
+        self.assertEqual(hits[0]["publisher"], "Snopes")
+        self.assertEqual(hits[1]["rating"], "True")
+
+    def test_api_error_returns_empty(self):
+        with mock.patch.dict(os.environ,
+                             {"FACTCHECK_API_KEY": "k"}):
+            with mock.patch("requests.get",
+                            side_effect=RuntimeError("down")):
+                self.assertEqual(verify.factcheck_search("x"), [])
+
+    def test_empty_query_returns_empty(self):
+        with mock.patch.dict(os.environ,
+                             {"FACTCHECK_API_KEY": "k"}):
+            with mock.patch("requests.get") as get:
+                self.assertEqual(verify.factcheck_search("  "), [])
+                get.assert_not_called()
+
+
+class TestVerifyFactcheck(unittest.TestCase):
+    def _false_hits(self, query, api_key=None):
+        return [{"claim": query, "rating": "False",
+                 "publisher": "Snopes", "url": "https://snopes.com/x"}]
+
+    def _true_hits(self, query, api_key=None):
+        return [{"claim": query, "rating": "True",
+                 "publisher": "AFP", "url": "https://afp.com/y"}]
+
+    def test_false_rating_records_penalty_accuracy_unchanged(self):
+        # A topic at 0.75 stays OK and its accuracy_confidence stays
+        # 0.75 — the signal lives in factcheck_penalty (0.15) and in
+        # verification_notes, never in the gated field. This is the
+        # value gen_scripts persists to the DB, so the 0.7 hard gate
+        # in select_topics can never fire because of Fact Check.
+        topic = mk_topic("facts", title="Shahad kabhi kharab nahi",
+                         accuracy_confidence=0.75)
+        with mock.patch.dict(os.environ,
+                             {"FACTCHECK_API_KEY": "k"}):
+            with mock.patch.object(verify, "factcheck_search",
+                                  self._false_hits):
+                result = verify.verify_topic(topic, factcheck=True)
+        self.assertTrue(result["ok"], result["reasons"])
+        self.assertAlmostEqual(result["accuracy_confidence"], 0.75)
+        self.assertAlmostEqual(result["factcheck_penalty"], 0.15)
+        self.assertAlmostEqual(
+            result["factcheck_adjusted_accuracy"], 0.60)
+        self.assertGreaterEqual(result["accuracy_confidence"], 0.7)
+        self.assertIn("fact-check", result["verification_notes"])
+        self.assertIn("False", result["verification_notes"])
+
+    def test_false_rating_below_floor_still_not_hard_rejected(self):
+        # Even a topic the signal pushes under 0.7 (adjusted 0.60)
+        # is NOT rejected by the signal alone — the floor ran on the
+        # original 0.75, and the stored accuracy stays 0.75.
+        topic = mk_topic("facts", title="Shahad kabhi kharab nahi",
+                         accuracy_confidence=0.75)
+        with mock.patch.dict(os.environ,
+                             {"FACTCHECK_API_KEY": "k"}):
+            with mock.patch.object(verify, "factcheck_search",
+                                  self._false_hits):
+                result = verify.verify_topic(topic, factcheck=True)
+        self.assertTrue(result["ok"])
+        self.assertAlmostEqual(result["accuracy_confidence"], 0.75)
+        self.assertLess(result["factcheck_adjusted_accuracy"], 0.7)
+
+    def test_true_rating_changes_nothing(self):
+        topic = mk_topic("facts", title="Shahad kabhi kharab nahi",
+                         accuracy_confidence=0.85)
+        with mock.patch.dict(os.environ,
+                             {"FACTCHECK_API_KEY": "k"}):
+            with mock.patch.object(verify, "factcheck_search",
+                                  self._true_hits):
+                result = verify.verify_topic(topic, factcheck=True)
+        self.assertTrue(result["ok"])
+        self.assertAlmostEqual(result["accuracy_confidence"], 0.85)
+        self.assertAlmostEqual(result["factcheck_penalty"], 0.0)
+        self.assertAlmostEqual(
+            result["factcheck_adjusted_accuracy"], 0.85)
+        self.assertNotIn("fact-check", result["verification_notes"])
+
+    def test_misleading_rating_counts_as_negative(self):
+        topic = mk_topic("facts", title="Shahad kabhi kharab nahi",
+                         accuracy_confidence=0.85)
+        hits = [{"claim": "x", "rating": "Misleading",
+                 "publisher": "AFP", "url": ""}]
+        with mock.patch.dict(os.environ,
+                             {"FACTCHECK_API_KEY": "k"}):
+            with mock.patch.object(verify, "factcheck_search",
+                                  lambda q, api_key=None: hits):
+                result = verify.verify_topic(topic, factcheck=True)
+        self.assertAlmostEqual(result["accuracy_confidence"], 0.85)
+        self.assertAlmostEqual(result["factcheck_penalty"], 0.15)
+        self.assertAlmostEqual(
+            result["factcheck_adjusted_accuracy"], 0.70)
+
+    def test_factcheck_off_by_default_no_network(self):
+        topic = mk_topic("facts", title="Shahad kabhi kharab nahi")
+        with mock.patch.dict(os.environ,
+                             {"FACTCHECK_API_KEY": "k"}):
+            with mock.patch.object(verify, "factcheck_search") as search:
+                result = verify.verify_topic(topic)
+                search.assert_not_called()
+        self.assertAlmostEqual(result["accuracy_confidence"], 0.85)
+        self.assertAlmostEqual(result["factcheck_penalty"], 0.0)
+
+    def test_no_key_skips_silently(self):
+        topic = mk_topic("facts", title="Shahad kabhi kharab nahi")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with mock.patch.object(verify, "factcheck_search") as search:
+                result = verify.verify_topic(topic, factcheck=True)
+                search.assert_not_called()
+        self.assertAlmostEqual(result["accuracy_confidence"], 0.85)
+        self.assertAlmostEqual(result["factcheck_penalty"], 0.0)
 
 
 if __name__ == "__main__":

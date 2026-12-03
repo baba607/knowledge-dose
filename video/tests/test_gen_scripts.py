@@ -171,5 +171,83 @@ class TestGeminiRetries(unittest.TestCase):
         self.assertEqual(self.sleeps, [10.0])
 
 
+class TestOpenRouterChain(unittest.TestCase):
+    def setUp(self):
+        self.sleeps = []
+        self._sleep_patch = mock.patch.object(
+            gen_scripts.time, "sleep", self.sleeps.append)
+        self._sleep_patch.start()
+        self.addCleanup(self._sleep_patch.stop)
+
+    def test_openrouter_tried_after_gemini_and_groq_fail(self):
+        # Gemini 400 (fails fast), Groq 400 (fails fast), then
+        # OpenRouter answers — the draft still gets made.
+        def gemini_boom(prompt, deadline=None):
+            raise RuntimeError("gemini down")
+
+        def groq_boom(prompt, deadline=None):
+            raise RuntimeError("groq down")
+
+        with mock.patch.dict(os.environ,
+                             {"GEMINI_API_KEY": "k", "GROQ_API_KEY": "g",
+                              "OPENROUTER_API_KEY": "o"}):
+            with mock.patch.object(gen_scripts, "_gemini_json",
+                                  gemini_boom), \
+                 mock.patch.object(gen_scripts, "_groq_json", groq_boom), \
+                 mock.patch("openrouter.chat_json",
+                            return_value={"hook": "h", "script": "s"}) as oc:
+                out = gen_scripts._draft_json("prompt")
+        self.assertEqual(out, {"hook": "h", "script": "s"})
+        oc.assert_called_once()
+
+    def test_gemini_success_never_calls_openrouter(self):
+        def gemini_ok(prompt, deadline=None):
+            return {"hook": "h", "script": "s"}
+
+        with mock.patch.dict(os.environ,
+                             {"GEMINI_API_KEY": "k",
+                              "OPENROUTER_API_KEY": "o"}):
+            with mock.patch.object(gen_scripts, "_gemini_json",
+                                  gemini_ok), \
+                 mock.patch("openrouter.chat_json") as oc:
+                out = gen_scripts._draft_json("prompt")
+        self.assertEqual(out["hook"], "h")
+        oc.assert_not_called()
+
+    def test_openrouter_only_key_works(self):
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "o"},
+                             clear=True):
+            with mock.patch("openrouter.chat_json",
+                            return_value={"hook": "h", "script": "s"}):
+                out = gen_scripts._draft_json("prompt")
+        self.assertEqual(out["hook"], "h")
+
+    def test_all_three_fail_lists_openrouter(self):
+        def boom(prompt, deadline=None):
+            raise RuntimeError("down")
+
+        with mock.patch.dict(os.environ,
+                             {"GEMINI_API_KEY": "k", "GROQ_API_KEY": "g",
+                              "OPENROUTER_API_KEY": "o"}):
+            with mock.patch.object(gen_scripts, "_gemini_json", boom), \
+                 mock.patch.object(gen_scripts, "_groq_json", boom), \
+                 mock.patch.object(gen_scripts, "_openrouter_json", boom):
+                with self.assertRaises(RuntimeError) as cm:
+                    gen_scripts._draft_json("prompt")
+        self.assertIn("openrouter", str(cm.exception))
+
+    def test_openrouter_503_retries_then_succeeds(self):
+        resp503 = _FakeResp(503, {"error": {"message": "overloaded"}})
+        err = requests.HTTPError("503 Error")
+        err.response = resp503
+        calls = [err, {"hook": "h", "script": "s"}]
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "o"}):
+            with mock.patch("openrouter.chat_json",
+                            side_effect=calls):
+                out = gen_scripts._openrouter_json("prompt")
+        self.assertEqual(out["hook"], "h")
+        self.assertEqual(self.sleeps, [10.0])
+
+
 if __name__ == "__main__":
     unittest.main()

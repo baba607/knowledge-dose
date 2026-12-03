@@ -79,6 +79,37 @@ class TestGenMeta(unittest.TestCase):
         self.assertIsNotNone(meta)
         self.assertNotIn("question", meta)
 
+    def test_openrouter_fallback_when_gemini_and_groq_fail(self):
+        with mock.patch.dict(os.environ,
+                             {"GEMINI_API_KEY": "k", "GROQ_API_KEY": "g",
+                              "OPENROUTER_API_KEY": "o"}):
+            def boom(prompt):
+                raise RuntimeError("down")
+            gen_meta._gemini_json = boom
+            gen_meta._groq_json = boom
+            gen_meta._openrouter_json = lambda prompt: dict(GOOD)
+            meta = gen_meta.generate(TOPICS, TOPIC)
+        self.assertIsNotNone(meta)
+        self.assertTrue(meta["yt_title"].endswith("Knowledge Dose"))
+
+    def test_openrouter_only_key_works(self):
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "o"},
+                             clear=True):
+            gen_meta._openrouter_json = lambda prompt: dict(GOOD)
+            meta = gen_meta.generate(TOPICS, TOPIC)
+        self.assertIsNotNone(meta)
+
+    def test_all_three_fail_returns_none(self):
+        with mock.patch.dict(os.environ,
+                             {"GEMINI_API_KEY": "k", "GROQ_API_KEY": "g",
+                              "OPENROUTER_API_KEY": "o"}):
+            def boom(prompt):
+                raise RuntimeError("down")
+            gen_meta._gemini_json = boom
+            gen_meta._groq_json = boom
+            gen_meta._openrouter_json = boom
+            self.assertIsNone(gen_meta.generate(TOPICS, TOPIC))
+
     def test_title_suffix_appended_when_missing(self):
         bad = dict(GOOD)
         bad["yt_title"] = "झील का अनसुलझा रहस्य"
