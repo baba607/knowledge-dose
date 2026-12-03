@@ -64,10 +64,14 @@ topics_db.json    permanent topic database (see ARCHITECTURE.md)
       → verify.py       trusted-source allowlist + blocklist + disclaimer
       → select_topics.py scoring (accuracy first — see ARCHITECTURE.md)
       → gen_scripts.py  script drafts for the queued topics + QC
+      → openrouter.py   OpenRouter free-model LLM fallback (after Gemini
+                        / Groq fail; hard cap 20 calls/day)
       → run.py          preflight → queue topic (or evergreen fallback)
                         → build → vault → publish → state + topics_db
-      → make_video.py   TTS → real photos (Ken Burns) → karaoke captions
-                        → music → 1080×1920 MP4
+      → make_video.py   TTS → real photos (Ken Burns) + free B-roll clips
+                        → karaoke captions → music → 1080×1920 MP4
+      → thumbnail.py    1280×720 thumbnail (rembg cut-out, Devanagari
+                        title) — set on YouTube after upload
       → vault.py        permanent GitHub Release "vault" (manifest
                         vault.json) + retry queue
       → publish_fb.py   Facebook Page video upload (Graph v27.0)
@@ -84,10 +88,25 @@ topics_db.json    permanent topic database (see ARCHITECTURE.md)
   (optional backup — key not created, see SECRETS.md) → Azure (optional) →
   edge-tts (free). Devanagari digits are converted to words before speaking.
 - **Images:** Wikimedia Commons real photos first (Ken Burns slow zoom),
-  Pexels / Pixabay as fallback. No AI-generated images, no copied posts.
+  then Openverse (no key, ~200 req/day) and Cloudflare Workers AI images
+  (only when its two secrets are set), then Pollinations, then Pexels /
+  Pixabay when their keys exist. No copied posts. Free B-roll clips
+  (Wikimedia Commons video + Internet Archive, no key) are mixed in for
+  facts/history topics — each clip max 6 s, audio muted.
 - **Captions:** word-by-word karaoke (faster-whisper timing, script words only),
   with sentence-timing and legacy fallbacks.
-- **Music:** CC0 tracks in `assets/music/` (see `assets/music.json`), rotated.
+- **Music:** CC0 tracks in `assets/music/` (see `assets/music.json`), rotated;
+  Openverse CC0 audio is the last-resort fallback if every local track
+  fails. **Thumbnails:** 1280×720 from a video frame — rembg subject
+  cut-out on a dark card when it works, plain photo fallback otherwise,
+  Devanagari title overlaid; set on YouTube after upload (non-blocking).
+- **Fact Check:** Google Fact Check Tools API (optional key) — if a
+  reputable checker rates the topic's core claim false/misleading, a
+  0.15 `factcheck_penalty` is recorded separately (in
+  `verification_notes` + the DB field) and the adjusted accuracy is
+  shown for reporting. `accuracy_confidence` itself NEVER changes and
+  the signal NEVER hard-rejects — the 0.7 floor always runs on the
+  original accuracy; medical safety rules are unchanged.
 - **Safety nets (never silently fail):** preflight liveness check (permission
   errors read as ALIVE, only OAuth 190 / invalid_grant = dead), same-day slot
   guard (pipeline day = 04:00 IST boundary; slot comes from the cron string,
@@ -137,7 +156,7 @@ a fast host — the host, not the file, was the problem.)
 | If this fails | The system does this instead |
 |---|---|
 | Topic research (all sources down) | Evergreen topics from the DB (high practical value) |
-| AI API (Gemini/Groq) fails | Controlled retries, then deterministic fallback metadata/scripts |
+| AI API (Gemini/Groq/OpenRouter) fails | Controlled retries, then deterministic fallback metadata/scripts |
 | Voice generation fails | Alternate free engine (Kokoro ↔ edge-tts) |
 | Video render fails | Retry / regenerate affected assets |
 | Publishing fails | Retry safely, no duplicate publishing (vault + same-day guard) |
@@ -169,17 +188,19 @@ report (`content/reports/YYYY-MM-DD.md`).
 | `drafts.json` | Script drafts (record of what the factory wrote) |
 | `strategy.md` | Weekly strategy update (written by analytics.py) |
 | `assets/music.json` + `assets/music/` | 4 CC0 music tracks |
-| `scripts/` | 24 pipeline scripts (see below) |
-| `tests/` | 15 test files (183 tests, all offline, no secrets needed) |
+| `scripts/` | 28 pipeline scripts (see below) |
+| `tests/` | 24 test files (362 tests, all offline, no secrets needed) |
 | `requirements.txt` | full dep list for this pipeline |
 | `ARCHITECTURE.md` | One-page loop / module map / scoring / failover reference |
 
 Scripts: `run.py`, `make_video.py`, `gen_scripts.py`, `gen_meta.py`,
-`word_captions.py`, `stock_media.py`, `preflight.py`, `vault.py`,
-`gh_release.py`, `publish_fb.py`, `publish_ig.py`, `publish_yt.py`,
-`post_comment.py`, `summary.py`, `keyword_research.py`, `yt_auth_local.py`,
-`topic_db.py`, `research.py`, `select_topics.py`, `verify.py`,
-`analytics.py`, `daily_report.py`, `publish_threads.py`, `publish_tg.py`.
+`word_captions.py`, `stock_media.py`, `openrouter.py`, `thumbnail.py`,
+`preflight.py`, `vault.py`, `gh_release.py`, `publish_fb.py`,
+`publish_ig.py`, `publish_yt.py`, `post_comment.py`, `summary.py`,
+`keyword_research.py`, `yt_auth_local.py`, `topic_db.py`, `research.py`,
+`select_topics.py`, `verify.py`, `analytics.py`, `daily_report.py`,
+`publish_threads.py`, `publish_tg.py`, `public_host.py`,
+`reconcile_manual_post.py`.
 
 ## Schedule (GitHub Actions)
 
@@ -219,17 +240,32 @@ the run's artifacts/logs before a live post.
 ## Secrets
 
 See `SECRETS.md` for the full list (names only, no values). Already in the
-repo (8): `META_SYSTEM_USER_TOKEN`, `META_APP_ID`,
+repo (10): `META_SYSTEM_USER_TOKEN`, `META_APP_ID`,
 `META_BUSINESS_PORTFOLIO_ID`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`,
 `YOUTUBE_REFRESH_TOKEN`, `YOUTUBE_CHANNEL_ID`, `GEMINI_API_KEY`, plus
 `VIDEO_HOST_TOKEN` (fine-grained PAT, contents:write on the public host
 repo `baba607/knowledge-dose-videos` only — see the Instagram host section
-above). **No new secrets are needed for the autonomous cycle** — research uses free sources
-+ the existing YT/Meta secrets. **GROQ_API_KEY: blocked** (signup_blocked
-for this email — Gemini primary covers it). **PIXABAY_API_KEY: blocked**
-(Cloudflare wall on this network). **GOOGLE_TTS_API_KEY: do NOT create**
-(billing asked; Kokoro + edge-tts cover TTS for free). **PEXELS_API_KEY:
-cannot create right now** (Pexels paused new key issuance).
+above) and `FACTCHECK_API_KEY` (Google Fact Check Tools API — optional
+signal, see below). **No new secrets are needed for the autonomous cycle**
+— research uses free sources + the existing YT/Meta secrets.
+**GROQ_API_KEY: blocked** (signup_blocked for this email — Gemini primary
+covers it). **PIXABAY_API_KEY: blocked** (Cloudflare wall on this network).
+**GOOGLE_TTS_API_KEY: do NOT create** (billing asked; Kokoro + edge-tts
+cover TTS for free). **PEXELS_API_KEY: cannot create right now** (Pexels
+paused new key issuance).
+
+**Optional free add-ons (added 3 Dec 2026 — the pipeline works fine
+without every one of them):** `OPENROUTER_API_KEY` (free models as the
+LLM fallback after Gemini/Groq fail; free tier 50 req/day, hard-capped
+at 20/day in code; `OPENROUTER_MODEL` env picks the model, default
+`"openrouter/free"`; without it, the deterministic fallback is used),
+`FACTCHECK_API_KEY` (Google Fact Check Tools API, free 10k queries/day;
+KD needs ~2–4/day; without it the check is skipped silently),
+`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` (Workers AI images,
+free ~50–200 images/day; KD needs 10/day; without both, that image
+source is skipped). Openverse images/audio, Wikimedia Commons video and
+Internet Archive B-roll need **no secret at all** — they run
+automatically. Full details in `SECRETS.md`.
 
 ## Threads / Telegram — optional, disabled by default
 

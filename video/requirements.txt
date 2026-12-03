@@ -18,3 +18,14 @@ faster-whisper>=1.0.0
 av==15.1.0
 kokoro-onnx>=0.6.1
 soundfile>=0.14.0
+# rembg: YouTube thumbnail subject cut-out (video/scripts/thumbnail.py).
+# The u2net model (~170MB) downloads on first use to ~/.u2net (cached
+# in the daily workflow). Lazy-imported: without rembg the thumbnail
+# falls back to the plain photo, so the build never depends on it.
+# OLD vs NEW (2026-12-03): OLD = no thumbnail dep; NEW = rembg+Pillow
+# for thumbnails — behtar kyunki thumbnail milta hai, aur rembg na ho
+# to bhi build/upload kabhi nahi rukte.
+rembg>=2.0.0
+# Pillow: thumbnail composition (rembg pulls it in too, but explicit —
+# thumbnail.py uses it directly).
+Pillow>=10.0.0
