@@ -10,7 +10,15 @@ and skips that source only):
       secrets or on quota errors.
   (c) Wikipedia/Wikimedia trending REST (free, no key).
   (d) pytrends — import-guarded, never a dependency.
-  (e) Evergreen fallback: high-practical-value DB topics re-surfaced
+  (e) Hacker News Firebase API (free, no key): top stories, filtered
+      to Tech/AI/Science keywords, trend from score + comments.
+  (f) Last30Days method (keyless part only): Reddit discussion
+      scanned via the public Arctic Shift archive (Reddit's own
+      .json endpoints are 403 keyless since 2026-05-28 — the skill's
+      own docs say so; its OpenAI search, ScrapeCreators backfill,
+      session cookies and X/YouTube keyed parts are SKIPPED).
+      Ranked by engagement (score + comments), per subreddit.
+  (g) Evergreen fallback: high-practical-value DB topics re-surfaced
       with a small trend bump.
 
 Target 20-50 DISCOVERED topics per run. If ALL network sources fail,
@@ -74,6 +82,17 @@ def _scores(source_kind, category):
         "pytrends": {"trend_score": 8, "viral_potential": 7,
                      "search_potential": 8, "audience_interest": 7,
                      "share_potential": 6, "practical_value": 5},
+        # OLD vs NEW (2026-12-03): OLD = RSS/YT/Wikimedia/pytrends only;
+        # NEW = + Hacker News + Last30Days/Reddit (below) — behtar kyunki
+        # tech (25%) aur facts (15%) ke liye real discussion se topic
+        # aate hain, RSS ke junk headlines ("2", "396") ki jagah;
+        # purane sources bilkul waise hi chalte hain.
+        "hackernews": {"trend_score": 6, "viral_potential": 6,
+                       "search_potential": 6, "audience_interest": 6,
+                       "share_potential": 5, "practical_value": 5},
+        "last30days": {"trend_score": 7, "viral_potential": 7,
+                       "search_potential": 6, "audience_interest": 7,
+                       "share_potential": 6, "practical_value": 6},
     }[source_kind]
     base["accuracy_confidence"] = 0.6 if category == "health" else 0.75
     return base
@@ -244,7 +263,189 @@ def _research_pytrends():
         return []
 
 
-# -- (e) evergreen fallback -------------------------------------------
+# -- (e) Hacker News (Firebase API, free, no key) --------------------
+HN_API = "https://hacker-news.firebaseio.com/v0"
+HN_TOP_N = 20
+# Word-boundary match (regex \b) so "ai" does not match "said"/"email".
+HN_TECH_WORDS = (
+    "ai", "artificial intelligence", "llm", "gpt", "chatgpt", "openai",
+    "google", "apple", "microsoft", "software", "programming", "python",
+    "javascript", "linux", "security", "hacker", "chip", "gpu", "robot",
+    "drone", "electric vehicle", "battery", "5g", "6g", "satellite",
+    "internet", "browser", "smartphone", "android", "iphone", "cloud",
+    "database", "open source", "github", "developer", "computer",
+    "quantum", "crypto", "bitcoin", "blockchain", "vr", "wearable",
+    "startup", "tech",
+)
+HN_FACT_WORDS = (
+    "science", "space", "nasa", "planet", "mars", "moon", "astronom",
+    "physics", "biology", "dna", "gene", "brain", "neuroscience",
+    "discover", "study finds", "research", "fossil", "dinosaur",
+    "ocean", "climate", "earthquake", "volcano", "evolution",
+    "black hole", "telescope", "solar", "archaeolog", "history",
+    "ancient",
+)
+HN_SKIP_PREFIXES = ("Ask HN", "Show HN", "Tell HN", "Launch HN")
+
+
+def _word_hit(text, word):
+    import re
+    return re.search(r"\b" + re.escape(word) + r"\b", text) is not None
+
+
+def _hn_category(title):
+    """tech / facts / None. HN meta posts (Ask/Show HN) never qualify."""
+    if title.startswith(HN_SKIP_PREFIXES):
+        return None
+    low = title.lower()
+    if any(_word_hit(low, w) for w in HN_TECH_WORDS):
+        return "tech"
+    if any(_word_hit(low, w) for w in HN_FACT_WORDS):
+        return "facts"
+    return None
+
+
+def _hn_trend(score, comments):
+    """Trend 6-10 from upvotes + discussion size."""
+    trend = 6
+    if score >= 500:
+        trend += 3
+    elif score >= 100:
+        trend += 2
+    elif score >= 30:
+        trend += 1
+    if comments >= 50:
+        trend += 1
+    return min(10, trend)
+
+
+def _research_hackernews():
+    import requests
+    try:
+        r = requests.get(f"{HN_API}/topstories.json", timeout=TIMEOUT)
+        r.raise_for_status()
+        ids = r.json() or []
+    except Exception as e:  # noqa: BLE001 — best-effort
+        print(f"research: Hacker News list failed: {e}")
+        _note("hacker_news", "failed", 0, str(e)[:120])
+        return []
+    found = []
+    for item_id in ids[:HN_TOP_N]:
+        try:
+            r = requests.get(f"{HN_API}/item/{item_id}.json",
+                             timeout=TIMEOUT)
+            r.raise_for_status()
+            item = r.json() or {}
+        except Exception as e:  # noqa: BLE001 — one bad item skips only
+            print(f"research: Hacker News item {item_id} failed: {e}")
+            continue
+        if item.get("type") != "story":
+            continue
+        title = (item.get("title") or "").strip()
+        if not title:
+            continue
+        category = _hn_category(title)
+        if category is None:
+            continue
+        topic = make_topic(title, category, "hacker news", "hackernews")
+        topic["trend_score"] = _hn_trend(item.get("score") or 0,
+                                         item.get("descendants") or 0)
+        topic["viral_potential"] = min(10, topic["trend_score"])
+        found.append(topic)
+    _note("hacker_news", "ok", len(found))
+    return found
+
+
+# -- (f) Last30Days method, keyless Reddit via Arctic Shift ----------
+# Port of the method in mvanhorn/last30days-skill (MIT, read-only
+# reference at ~/workspace/last30days-source/): scan Reddit discussion
+# for what's rising, rank by engagement. Keyless parts ONLY:
+#   * Arctic Shift archive search (public, no key): the skill's own
+#     docs say reddit.com .json is 403 keyless since 2026-05-28, so
+#     .json is NOT used here. Arctic Shift freezes score at ingest, so
+#     the freshest ~2-3 days read as 1-point stubs — the window is
+#     sliced in two halves and ranked client-side to compensate.
+#   * SKIPPED: OpenAI web_search, ScrapeCreators backfill, logged-in
+#     session cookies, and the X/YouTube keyed lanes.
+ARCTIC_API = "https://arctic-shift.photon-reddit.com/api/posts/search"
+REDDIT_SUBS = {
+    "technology": "tech",
+    "artificial": "tech",
+    "health": "health",
+    "lifehacks": "daily",
+    "todayilearned": "facts",
+    "science": "facts",
+}
+REDDIT_WINDOW_DAYS = 30
+REDDIT_PER_SUB = 2  # top posts kept per window-half per subreddit
+
+
+def _reddit_trend(score, comments):
+    """Trend 6-10 from upvotes + discussion size."""
+    trend = 6
+    if score >= 5000:
+        trend += 3
+    elif score >= 1000:
+        trend += 2
+    elif score >= 200:
+        trend += 1
+    if comments >= 200:
+        trend += 1
+    return min(10, trend)
+
+
+def _reddit_junk(title):
+    low = title.lower()
+    return (len(title) < 10 or low.startswith(("[deleted]", "[removed]"))
+            or low.startswith("ama ") or low == "ama")
+
+
+def _research_last30days():
+    import requests
+    today = datetime.now(IST).date()
+    after = (today - timedelta(days=REDDIT_WINDOW_DAYS)).isoformat()
+    mid = (today - timedelta(days=REDDIT_WINDOW_DAYS // 2)).isoformat()
+    before = today.isoformat()
+    halves = [(after, mid), (mid, before)]
+    found = []
+    fetched_any = False
+    for sub, category in REDDIT_SUBS.items():
+        for start, end in halves:
+            try:
+                r = requests.get(
+                    ARCTIC_API,
+                    params={"subreddit": sub, "limit": 100, "sort": "desc",
+                            "after": start, "before": end},
+                    timeout=TIMEOUT)
+                r.raise_for_status()
+                rows = (r.json() or {}).get("data") or []
+                fetched_any = True
+            except Exception as e:  # noqa: BLE001 — one sub/half skips
+                print(f"research: Last30Days r/{sub} "
+                      f"({start}..{end}) failed: {e}")
+                continue
+            scored = []
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                title = (row.get("title") or "").strip()
+                if not title or _reddit_junk(title):
+                    continue
+                score = row.get("score") or 0
+                comments = row.get("num_comments") or 0
+                scored.append((score + comments, score, comments, title))
+            scored.sort(reverse=True)
+            for _eng, score, comments, title in scored[:REDDIT_PER_SUB]:
+                topic = make_topic(title, category,
+                                   f"last30days r/{sub}", "last30days")
+                topic["trend_score"] = _reddit_trend(score, comments)
+                topic["viral_potential"] = min(10, topic["trend_score"])
+                found.append(topic)
+    _note("last30days", "ok" if fetched_any else "failed", len(found))
+    return found
+
+
+# -- (g) evergreen fallback -------------------------------------------
 def evergreen_candidates(db):
     """High-practical-value DB topics, re-surfaced with a small
     trend bump (+1, capped at 10). No new rows are created."""
@@ -270,7 +471,8 @@ def run_research(db, max_topics=50):
                       "db_total": len(db.all())})
     discovered = []
     for fn in (_research_rss, _research_youtube,
-               _research_wikimedia, _research_pytrends):
+               _research_wikimedia, _research_pytrends,
+               _research_hackernews, _research_last30days):
         try:
             discovered.extend(fn())
         except Exception as e:  # noqa: BLE001 — belt and braces
