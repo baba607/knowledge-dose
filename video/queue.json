@@ -1,16 +1,16 @@
 {
   "date": "2026-12-04",
   "video1": {
-    "topic_id": "phone-battery-settings",
-    "category": "tech",
+    "topic_id": "train-waitlist-confirm",
+    "category": "daily",
     "slot": "morning",
     "score": 7.11
   },
   "video2": {
-    "topic_id": "fridge-khana-safe",
-    "category": "daily",
+    "topic_id": "ai-ai",
+    "category": "tech",
     "slot": "evening",
-    "score": 7.04
+    "score": 6.1
   },
   "same_category_exception": null
 }
