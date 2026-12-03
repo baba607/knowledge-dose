@@ -29,6 +29,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Healthchecks — job started (optional ping, never blocks)
+        # OLD vs NEW (2026-12-03): OLD = no monitoring (a cron that
+        # fired late or never fired was invisible until the next day's
+        # videos were missing); NEW = start ping to Healthchecks.io —
+        # behtar kyunki missed/late run par alert milta hai. The URL is
+        # an optional secret; absent -> the helper exits 0 silently.
+        # The URL is read from env and is NEVER printed.
+        working-directory: video
+        env:
+          HEALTHCHECKS_RESEARCH_URL: ${{ secrets.HEALTHCHECKS_RESEARCH_URL }}
+        run: python3 scripts/healthchecks.py HEALTHCHECKS_RESEARCH_URL start
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -127,3 +139,22 @@ jobs:
             echo "ERROR: push failed even after rebase — queue for $tomorrow is NOT saved. Tomorrow's daily-video runs fall back to the topics.json rotation (evergreen failover). The next nightly research run retries."
             exit 1
           }
+
+      - name: Healthchecks — job succeeded (optional ping)
+        # Runs only when every previous step succeeded. A ping failure
+        # never fails the job (the helper swallows it).
+        if: success()
+        working-directory: video
+        env:
+          HEALTHCHECKS_RESEARCH_URL: ${{ secrets.HEALTHCHECKS_RESEARCH_URL }}
+        run: python3 scripts/healthchecks.py HEALTHCHECKS_RESEARCH_URL
+
+      - name: Healthchecks — job failed (optional ping)
+        # Runs when any previous step failed (incl. the test gate or
+        # the draft step). Saves the work first (Save step is
+        # if: always()), then reports the failure to Healthchecks.
+        if: failure()
+        working-directory: video
+        env:
+          HEALTHCHECKS_RESEARCH_URL: ${{ secrets.HEALTHCHECKS_RESEARCH_URL }}
+        run: python3 scripts/healthchecks.py HEALTHCHECKS_RESEARCH_URL fail
