@@ -59,6 +59,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "high-bp-silent-killer": {
+   "at": "2026-12-03T09:45:10+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "2925994494451264",
+    "instagram": "18440418256151371",
+    "youtube": "iRethLRMWZY"
+   },
+   "failures": [],
+   "fingerprint": "bbc712f759c6e5a1",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
