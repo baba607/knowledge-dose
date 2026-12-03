@@ -1,16 +1,16 @@
 {
-  "date": "2026-12-03",
+  "date": "2026-12-04",
   "video1": {
-    "topic_id": "high-bp-silent-killer",
-    "category": "health",
+    "topic_id": "phone-battery-settings",
+    "category": "tech",
     "slot": "morning",
-    "score": 6.57
+    "score": 7.11
   },
   "video2": {
-    "topic_id": "bijli-bill-kam",
+    "topic_id": "fridge-khana-safe",
     "category": "daily",
     "slot": "evening",
-    "score": 7.07
+    "score": 7.04
   },
   "same_category_exception": null
 }
