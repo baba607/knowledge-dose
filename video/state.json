@@ -75,6 +75,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "khoon-jharna": {
+   "at": "2026-12-03T14:51:00+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1825823608686677",
+    "instagram": "18097209020665899",
+    "youtube": "qhv0QMkUb3E"
+   },
+   "failures": [],
+   "fingerprint": "c1ae7594f26995e6",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
