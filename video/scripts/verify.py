@@ -26,6 +26,7 @@ browsed source URL:
 This module never raises: any error returns ok=False with reasons,
 so the pipeline can reject-and-continue.
 """
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -120,23 +121,97 @@ def _is_emergency_topic(text):
     return any(kw in text for kw in EMERGENCY_KEYWORDS)
 
 
-def verify_topic(topic, script_time=False):
+# OLD vs NEW (2026-12-03): OLD = accuracy + hard gates only; NEW = same
+# gates, unchanged + Fact Check as a SEPARATE factcheck_penalty field
+# (accuracy_confidence untouched) — behtar kyunki signal dikhta hai par
+# 0.7 gate kabhi hilta nahi, isliye Fact Check se hard reject namumkin.
+FACTCHECK_API = ("https://factchecktools.googleapis.com/v1alpha1/"
+                 "claims:search")
+# A reputable checker rating the core claim false/misleading records
+# this penalty separately — a signal, never a verdict (see below).
+FACTCHECK_PENALTY = 0.15
+
+
+def factcheck_search(query, api_key=None):
+    """Search Google Fact Check Tools API for existing fact-checks of
+    a claim. Free, 10,000 queries/day (KD needs ~2-4/day, at script
+    time only). Returns [{"claim", "rating", "publisher", "url"}] —
+    possibly []. No key or ANY API error -> [] (the caller treats it
+    as 'no signal', never as a failure). Never raises."""
+    key = api_key or os.environ.get("FACTCHECK_API_KEY")
+    if not key or not (query or "").strip():
+        return []
+    import requests
+    try:
+        r = requests.get(FACTCHECK_API,
+                         params={"query": query.strip(), "key": key,
+                                 "languageCode": "en", "pageSize": 5},
+                         timeout=30)
+        r.raise_for_status()
+        hits = []
+        for claim in r.json().get("claims", []):
+            for review in claim.get("claimReview", []):
+                hits.append({
+                    "claim": claim.get("text") or "",
+                    "rating": review.get("textualRating") or "",
+                    "publisher": (review.get("publisher") or {}).get("name") or "",
+                    "url": review.get("url") or "",
+                })
+        return hits
+    except Exception as e:
+        print(f"factcheck search failed ({e}) — skipping")
+        return []
+
+
+def _factcheck_penalty(topic):
+    """(penalty, note): the Fact Check signal for one topic. A
+    reputable checker rating the topic's core claim false or
+    misleading costs FACTCHECK_PENALTY accuracy. No key, no claim, no
+    matching rating, or any API error -> (0.0, '')."""
+    key = os.environ.get("FACTCHECK_API_KEY")
+    if not key:
+        return 0.0, ""
+    query = (topic.get("title") or topic.get("topic") or "").strip()
+    if not query:
+        return 0.0, ""
+    hits = factcheck_search(query, api_key=key)
+    for hit in hits:
+        rating = (hit.get("rating") or "").lower()
+        if "false" in rating or "misleading" in rating:
+            return FACTCHECK_PENALTY, (
+                f"fact-check: {hit.get('publisher') or '?'} rated "
+                f"'{hit.get('claim') or query}' as {hit.get('rating')} "
+                f"— accuracy lowered by {FACTCHECK_PENALTY}")
+    return 0.0, ""
+
+
+def verify_topic(topic, script_time=False, factcheck=False):
     """Verify one topic dict. Returns {"ok", "reasons",
-    "verified_sources", "verification_date", "verification_notes"}.
+    "verified_sources", "verification_date", "verification_notes",
+    "accuracy_confidence", "factcheck_penalty",
+    "factcheck_adjusted_accuracy"}.
     Never raises. script_time=True means the topic carries a drafted
     script (factory gate): disclaimer + emergency guidance are then
-    hard requirements, not notes."""
+    hard requirements, not notes. factcheck=True (script time only)
+    asks Google Fact Check about the topic's core claim: a
+    false/misleading rating is recorded as factcheck_penalty (0.15)
+    in verification_notes — it NEVER touches accuracy_confidence and
+    NEVER adds a rejection reason, so it can never hard-reject a
+    topic (the 0.7 floor still uses the original accuracy, and
+    medical safety rules are unchanged). factcheck_adjusted_accuracy
+    is the penalty-applied value, for reporting only — nothing gates
+    on it."""
     today = datetime.now(IST).date().isoformat()
     result = {"ok": False, "reasons": [], "verified_sources": [],
               "verification_date": today, "verification_notes": ""}
     try:
-        return _verify(topic, result, today, script_time)
+        return _verify(topic, result, today, script_time, factcheck)
     except Exception as e:  # noqa: BLE001 — gate must never crash
         result["reasons"].append(f"verification error: {e}")
         return result
 
 
-def _verify(topic, result, today, script_time=False):
+def _verify(topic, result, today, script_time=False, factcheck=False):
     topic = dict(topic or {})
     category = (topic.get("category") or "").lower()
     accuracy = topic.get("accuracy_confidence", 0)
@@ -225,6 +300,23 @@ def _verify(topic, result, today, script_time=False):
                              "add before publishing")
         elif not script:
             notes.append("disclaimer required at script time")
+
+    # Optional Fact Check signal (script time only, factcheck=True):
+    # a false/misleading rating is recorded as factcheck_penalty and
+    # noted — but accuracy_confidence itself is NEVER lowered here.
+    # The DB field accuracy_confidence is what select_topics' 0.7 hard
+    # gate reads, so lowering it would let this signal hard-reject a
+    # topic through the back door; keeping it separate makes that
+    # impossible by construction. The 0.7 floor above already ran on
+    # the original accuracy.
+    penalty = 0.0
+    if factcheck:
+        penalty, fc_note = _factcheck_penalty(topic)
+        if penalty:
+            notes.append(fc_note)
+    result["accuracy_confidence"] = accuracy
+    result["factcheck_penalty"] = penalty
+    result["factcheck_adjusted_accuracy"] = max(0.0, accuracy - penalty)
 
     result["verification_notes"] = "; ".join(notes)
     if not result["reasons"]:

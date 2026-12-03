@@ -187,10 +187,33 @@ def _groq_json(prompt, deadline=None):
     raise last
 
 
+def _openrouter_json(prompt, deadline=None):
+    """OpenRouter free models — third brain, after Gemini and Groq.
+    The model is OPENROUTER_MODEL (default "openrouter/free", the
+    router over the free models). Retries use the same controlled loop
+    as Groq; the daily cap (20 calls) lives in openrouter.py."""
+    import openrouter
+    try:
+        return _call_with_retries(
+            "openrouter", os.environ.get("OPENROUTER_MODEL")
+            or "openrouter/free",
+            lambda: openrouter.chat_json(prompt), deadline)
+    except Exception as e:
+        resp = getattr(e, "response", None)
+        print(f"gen_scripts: openrouter failed: {e}",
+              (resp.text[:200] if resp is not None else ""))
+        raise
+
+
 def _draft_json(prompt):
-    """Gemini first, Groq as backup — whichever answers, wins.
-    One per-topic retry budget covers both providers: a 503 storm on
-    Gemini must not leave Groq untried, and vice versa."""
+    """Gemini first, Groq as backup, OpenRouter (free) as third —
+    whichever answers, wins. One per-topic retry budget covers all
+    providers: a 503 storm on Gemini must not leave the others
+    untried, and vice versa. Never called when Gemini succeeds.
+    OLD vs NEW (2026-12-03): OLD = Gemini -> Groq, then deterministic
+    fallback; NEW = same order + OpenRouter free models as third
+    fallback (Gemini primary untouched) — behtar kyunki Gemini down
+    hone par bhi free model se draft banta hai, fallback script nahi."""
     deadline = time.monotonic() + TOPIC_RETRY_BUDGET
     errors = []
     if os.environ.get("GEMINI_API_KEY"):
@@ -203,6 +226,11 @@ def _draft_json(prompt):
             return _groq_json(prompt, deadline)
         except Exception as e:
             errors.append(f"groq: {e}")
+    if os.environ.get("OPENROUTER_API_KEY"):
+        try:
+            return _openrouter_json(prompt, deadline)
+        except Exception as e:
+            errors.append(f"openrouter: {e}")
     raise RuntimeError("; ".join(errors) or "no AI key set")
 
 
@@ -342,8 +370,15 @@ def _draft_for_queue():
                 # Script-time gate: disclaimer + emergency guidance are
                 # hard requirements here; a health script with no source
                 # URL passes only under the trusted-sources-only prompt
-                # (recorded honestly in verification_notes).
-                res = _verify.verify_topic(probe, script_time=True)
+                # (recorded honestly in verification_notes). factcheck
+                # adds the Google Fact Check signal (free, ~2 calls per
+                # research run): a false/misleading rating is recorded
+                # as factcheck_penalty (0.15) in verification_notes —
+                # accuracy_confidence stays the ORIGINAL value (the
+                # 0.7 hard gate reads it), so the signal can never
+                # hard-reject a topic, now or on any re-selection.
+                res = _verify.verify_topic(probe, script_time=True,
+                                           factcheck=True)
                 if not res.get("ok"):
                     db.record_rejection(
                         dict(rec), "; ".join(res.get("reasons") or []))
@@ -354,6 +389,12 @@ def _draft_for_queue():
                     "verified_sources": res.get("verified_sources", []),
                     "verification_date": res.get("verification_date"),
                     "verification_notes": res.get("verification_notes", ""),
+                    # ORIGINAL accuracy (verify no longer lowers it);
+                    # the Fact Check signal lives in its own field.
+                    "accuracy_confidence": res.get(
+                        "accuracy_confidence",
+                        rec.get("accuracy_confidence")),
+                    "factcheck_penalty": res.get("factcheck_penalty", 0.0),
                 }
             except ImportError:
                 print("verify module missing — script kept without QC")
@@ -381,8 +422,11 @@ def _draft_for_queue():
 
 
 def main():
-    if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GROQ_API_KEY")):
-        print("ERROR: neither GEMINI_API_KEY nor GROQ_API_KEY is set")
+    if not (os.environ.get("GEMINI_API_KEY")
+            or os.environ.get("GROQ_API_KEY")
+            or os.environ.get("OPENROUTER_API_KEY")):
+        print("ERROR: neither GEMINI_API_KEY nor GROQ_API_KEY nor "
+              "OPENROUTER_API_KEY is set")
         return 1
     import argparse
     ap = argparse.ArgumentParser()
