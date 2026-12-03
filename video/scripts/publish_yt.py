@@ -19,6 +19,27 @@ from googleapiclient.http import MediaFileUpload
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 
 
+def set_thumbnail(yt, video_id, video_path):
+    """Set thumbnail.jpg (built by make_video, next to the video) via
+    thumbnails.set. Best-effort: the upload already succeeded, so any
+    failure is logged and never raised. No thumbnail file -> silent
+    skip (e.g. vault retries, where only the mp4 is stored).
+    OLD vs NEW (2026-12-03): OLD = upload only, no thumbnail; NEW =
+    upload + best-effort thumbnail set after success — behtar kyunki
+    video ko thumbnail milta hai bina upload ko khatre me daale;
+    thumbnail na bane to purana behaviour (bina thumbnail upload)."""
+    thumb = os.path.join(os.path.dirname(os.path.abspath(video_path)),
+                         "thumbnail.jpg")
+    if not os.path.exists(thumb):
+        return
+    try:
+        media = MediaFileUpload(thumb, mimetype="image/jpeg")
+        yt.thumbnails().set(videoId=video_id, media_body=media).execute()
+        print(f"YouTube thumbnail set: {thumb}")
+    except Exception as e:
+        print(f"[WARN] youtube thumbnail failed (video is live): {e}")
+
+
 def publish(video_path, title, description, tags):
     creds = Credentials(
         token=None,
@@ -50,6 +71,7 @@ def publish(video_path, title, description, tags):
             print(f"upload {int(status.progress() * 100)}%")
     vid = resp["id"]
     print(f"YouTube OK: https://www.youtube.com/watch?v={vid} (shorts: https://www.youtube.com/shorts/{vid})")
+    set_thumbnail(yt, vid, video_path)
     return vid
 
 

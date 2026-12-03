@@ -72,6 +72,20 @@ def _groq_json(prompt):
     raise last
 
 
+def _openrouter_json(prompt):
+    """OpenRouter free models — third brain when Gemini and Groq both
+    fail. Single attempt (like Groq here); the daily cap (20 calls)
+    and model choice live in openrouter.py."""
+    import openrouter
+    try:
+        return openrouter.chat_json(prompt, temperature=0.7)
+    except Exception as e:
+        resp = getattr(e, "response", None)
+        print(f"gen_meta: openrouter failed: {e}",
+              (resp.text[:200] if resp is not None else ""))
+        raise
+
+
 def _gemini_json(prompt):
     import requests
     key = os.environ["GEMINI_API_KEY"]
@@ -670,8 +684,9 @@ def generate(topics, topic, category=None, safety_notes=None):
     copy-paste nahi. main_keyword is the top real searched phrase for
     this video ("" when keyword research found none) — the prompt asks
     the title to lead with it and the description's first line to carry
-    it. Provider chain: Gemini, then Groq (both free), then None —
-    the caller falls back to deterministic rotation. Never raises.
+    it. Provider chain: Gemini, then Groq, then OpenRouter (all free),
+    then None — the caller falls back to deterministic rotation.
+    Never raises.
     `category` / `safety_notes` (from the topic DB) inject the
     medical-safety rules and disclaimer requirement for health topics
     and the accuracy floor for facts topics into the prompt."""
@@ -679,10 +694,16 @@ def generate(topics, topic, category=None, safety_notes=None):
     prompt = _prompt(topics, topic, _trending_hint(), keywords,
                      category=category, safety_notes=safety_notes)
     providers = []
+    # OLD vs NEW (2026-12-03): OLD = Gemini -> Groq, then deterministic
+    # fallback; NEW = same order + OpenRouter free models third (Gemini
+    # primary untouched) — behtar kyunki Gemini down hone par bhi free
+    # model se metadata banta hai.
     if os.environ.get("GEMINI_API_KEY"):
         providers.append(("Gemini", _gemini_json))
     if os.environ.get("GROQ_API_KEY"):
         providers.append(("Groq", _groq_json))
+    if os.environ.get("OPENROUTER_API_KEY"):
+        providers.append(("OpenRouter", _openrouter_json))
     if not providers:
         print("gen_meta: no AI key set — fallback metadata")
         return None

@@ -385,6 +385,19 @@ def platform_texts(topics, topic, category=None, when=None):
     yt_tags = fallback_tags(topic, category=cat)
     yt_title = _ensure_title_keyword(_keyword_first_title(topic, day),
                                      main_keyword)
+    if main_keyword and title_clean and main_keyword == title_clean \
+            and not yt_title.startswith(main_keyword):
+        # Keyword IS the stored title (46-char jaisi lambi ho to bhi):
+        # hook-led title par prepend 90-char cap me fit nahi hota, to
+        # stored title hi use karo (brand suffix sirf fit ho to) —
+        # warna fallback title keyword-first rule tod deta hai.
+        # OLD vs NEW (2026-12-03, baseline bug fix): OLD = prepend
+        # hamesha, cap tootne par title kata hua; NEW = keyword ==
+        # stored title ho to stored title hi — behtar kyunki title
+        # hamesha keyword-first rehta hai aur 90-char cap kabhi nahi tootta.
+        yt_title = title_clean
+        if len(yt_title) + len(" | Knowledge Dose") <= 90:
+            yt_title += " | Knowledge Dose"
     outro = topics["outro_line"]
     first_line = f"{main_keyword} — {hook}" if hook else main_keyword
     desc_extra = (topic.get("desc_extra") or "").strip()
@@ -838,6 +851,7 @@ def _queue_topic(slot):
         "desc_extra": rec.get("desc_extra", ""),
         "script": rec["script"],
         "slot": slot,
+        "category": entry.get("category"),
         "image_query": rec.get("image_query", ""),
         "stock_query": rec.get("stock_query", ""),
     }

@@ -424,6 +424,22 @@ def fetch_music(topic, workdir):
                 return {"path": dest, "credit": pick["credit"]}
         except Exception as e:
             print("music: download fail:", pick["name"], e)
+    # Aakhiri raasta: Openverse CC0 audio (bina key) — bundled pool
+    # PRIMARY rehta hai; ye sirf tab jab uska ek bhi track na chala ho.
+    # OLD vs NEW (2026-12-03): OLD = bundled pool fail -> bina music
+    # video; NEW = same pool primary + Openverse CC0 aakhiri raasta —
+    # behtar kyunki music milne ka ek aur muft mauka, pool ki rotation
+    # aur order bilkul waisa hi.
+    try:
+        query = ("mysterious dark ambient music" if slot == "evening"
+                 else "calm ambient music")
+        for track in stock_media.fetch_openverse_audio(query, workdir):
+            if _music_ok(track["path"]):
+                print("music (openverse CC0):", track["credit"])
+                return {"path": track["path"], "credit": track["credit"]}
+            print("music: openverse track kharab nikla")
+    except Exception as e:
+        print("music: openverse unavailable:", e)
     print("⚠️ MUSIC UNAVAILABLE: saare tracks fail — "
           "video BINA music banegi")
     return None
@@ -717,11 +733,14 @@ def hook_filter(topic, workdir):
 
 
 def seg_from_clip(clip, dur, out):
-    # stock atmosphere clip: loop if short, crop-cover to 1080x1920
+    # stock atmosphere clip: loop if short, crop-cover to 1080x1920.
+    # Audio MUTED (-an): clip ki awaaz narration se takrayegi, aur
+    # audio wale segments concat me bhi gadbad karte hain (image
+    # segments me koi audio stream nahi hoti).
     vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,"
           f"crop={W}:{H},fps=30,setsar=1")
     sh(["ffmpeg", "-y", "-v", "error", "-stream_loop", "-1", "-i", clip,
-        "-vf", vf, "-t", f"{dur:.2f}", "-c:v", "libx264",
+        "-vf", vf, "-t", f"{dur:.2f}", "-an", "-c:v", "libx264",
         "-pix_fmt", "yuv420p", out])
 
 
@@ -759,36 +778,85 @@ def build(topic, workdir):
 
     images = fetch_images(topic["image_query"], workdir)
     if len(images) < 2:
-        # Commons par asli photos kam mili — mahaul ke liye generated
-        # tasveerein (asli photos ke BAAD hi lagti hain, jagah nahi banti)
-        try:
-            images += stock_media.fetch_ai_images(
-                topic.get("stock_query") or topic["image_query"],
-                workdir, want=3 - len(images))
-        except Exception as e:
-            print(f"ai images unavailable: {e}")
+        # Commons par asli photos kam mili — pehle Openverse ki ASLI CC
+        # photos (bina key), phir Cloudflare FLUX (key lagi ho to), aur
+        # sabse aakhir me Pollinations generated (asli photos ke BAAD hi
+        # lagti hain, jagah nahi banti).
+        # OLD vs NEW (2026-12-03): OLD = Commons kam mile to seedha
+        # Pollinations; NEW = Commons -> Openverse -> Cloudflare ->
+        # Pollinations (Pollinations aakhri fallback hi raha) — behtar
+        # kyunki asli CC photos pehle milti hain, generated sirf aakhir me.
+        for fetcher in (stock_media.fetch_openverse_images,
+                        stock_media.fetch_cloudflare_images,
+                        stock_media.fetch_ai_images):
+            if len(images) >= 2:
+                break
+            try:
+                images += fetcher(
+                    topic.get("stock_query") or topic["image_query"],
+                    workdir, want=3 - len(images))
+            except Exception as e:
+                print(f"{fetcher.__name__} unavailable: {e}")
     clips = []
-    if os.environ.get("PEXELS_API_KEY") and topic.get("stock_query"):
+    if topic.get("stock_query"):
+        # Free no-key providers (Commons video, Internet Archive) bhi
+        # fetch_clips ke andar hain — key na ho to bhi clips milte
+        # hain. facts/history topics ko ek clip zyada (prefer_clips).
         try:
-            clips = stock_media.fetch_clips(topic["stock_query"], workdir)
+            clips = stock_media.fetch_clips(
+                topic["stock_query"], workdir,
+                prefer_clips=(topic.get("category") or "facts") == "facts")
         except Exception as e:
             print(f"stock clips unavailable, photos only: {e}")
             clips = []
     plan = stock_media.plan_media(images, clips)
     nseg = len(plan) if plan else 3
     seg_dur = duration / nseg
+    # Clip segment max 6s: ek hi clip lambi der tak nahi chalta. Bacha
+    # hua samay photo wale segments me baant do taaki video ki kul
+    # lambai narration ke barabar rahe. Sirf clips hon (koi photo
+    # nahi) to cap lagana namumkin hai — video chhoti pad jayegi —
+    # wahan bacha samay clips me hi baant do.
+    if plan:
+        seg_durs = [min(seg_dur, 6.0) if kind == "clip" else seg_dur
+                    for kind, _ in plan]
+    else:
+        seg_durs = [seg_dur] * nseg
+    leftover = duration - sum(seg_durs)
+    if leftover > 0.01:
+        img_idx = [i for i, (k, _) in enumerate(plan) if k == "image"]
+        targets = img_idx or list(range(len(seg_durs)))
+        for i in targets:
+            seg_durs[i] += leftover / len(targets)
     segs = []
+    img_cycle = 0  # fallback photos cycle karte hain, ek hi na dohraayein
     for i in range(nseg):
         seg = os.path.join(workdir, f"seg{i}.mp4")
         if plan:
             kind, src = plan[i]
             if kind == "clip":
-                seg_from_clip(src, seg_dur, seg)
+                try:
+                    seg_from_clip(src, seg_durs[i], seg)
+                except Exception as e:
+                    # Kharab clip build nahi rokta: uski jagah photo
+                    # (Ken Burns) — photo path bilkul purana wala.
+                    # seg_durs[i] waisa hi rehta hai, kul lambai
+                    # narration ke barabar rehti hai.
+                    print(f"clip segment failed ({e}), photo fallback")
+                    if images:
+                        seg_from_image(images[img_cycle % len(images)],
+                                       seg_durs[i], seg)
+                        img_cycle += 1
+                    else:
+                        label = (topic["title"].split("|")[0].strip()
+                                 if i == 0 else topic["hook"])
+                        seg_from_card(label or "Knowledge Dose",
+                                      seg_durs[i], seg)
             else:
-                seg_from_image(src, seg_dur, seg)
+                seg_from_image(src, seg_durs[i], seg)
         else:
             label = topic["title"].split("|")[0].strip() if i == 0 else topic["hook"]
-            seg_from_card(label or "Knowledge Dose", seg_dur, seg)
+            seg_from_card(label or "Knowledge Dose", seg_durs[i], seg)
         segs.append(seg)
 
     listfile = os.path.join(workdir, "concat.txt")
@@ -843,9 +911,24 @@ def build(topic, workdir):
             "-r", "30", "-movflags", "+faststart",
             "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
             "-shortest", out])
+    # YouTube thumbnail (best-effort): video ke frame se 1280x720
+    # card (thumbnail.py — rembg cut-out ya plain frame + Devanagari
+    # title). Na bane to None — thumbnail kabhi build/post nahi rokta.
+    # thumbnail.jpg workdir me video.mp4 ke saath rehta hai, taaki
+    # publish_yt.upload ke baad use laga sake.
+    thumb = None
+    try:
+        import thumbnail
+        thumb = thumbnail.build_thumbnail(
+            video_path=out,
+            title=(topic.get("title") or "Knowledge Dose").split("|")[0].strip(),
+            out_path=os.path.join(workdir, "thumbnail.jpg"))
+    except Exception as e:
+        print(f"thumbnail unavailable: {e}")
     print("video:", out, f"{os.path.getsize(out) / 1e6:.1f} MB")
     return {"video": out, "duration": duration,
-            "music": music["credit"] if music else None}
+            "music": music["credit"] if music else None,
+            "thumbnail": thumb}
 
 
 if __name__ == "__main__":
