@@ -36,7 +36,8 @@ DAILY SCHEDULER (GitHub Actions)
       ↓
 research.py       TREND + EVERGREEN RESEARCH → 20-50 DISCOVERED topics
       ↓ (free sources only: Google News RSS, YouTube search, Wikipedia
-      ↓  trending, pytrends if present, evergreen fallback)
+      ↓  trending, Hacker News, Last30Days/Reddit via Arctic Shift,
+      ↓  pytrends if present, evergreen fallback)
 verify.py         SOURCE VERIFICATION + SAFETY GATE (see below)
       ↓
 select_topics.py  DUPLICATE CHECK → CATEGORY BALANCE CHECK → SCORING

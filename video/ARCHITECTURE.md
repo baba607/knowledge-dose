@@ -19,6 +19,7 @@ Sunday     weekly-learning.yml: analytics → strategy.md + score updates
 |---|---|---|
 | `topic_db.py` | Topic database engine | `topics_db.json` (JSON, human-readable) |
 | `research.py` | Nightly discovery, 20–50 topics | free sources → DISCOVERED topics |
+| `healthchecks.py` | Healthchecks.io ping helper (optional, never blocks) | env ping URL → /start, ok, /fail |
 | `verify.py` | Safety + source gate | allowlist/blocklist/disclaimer |
 | `select_topics.py` | Daily pick: exactly 2, different categories | `queue.json` |
 | `gen_scripts.py` | Script drafts for queued topics (+QC) | Gemini → Groq → fallback |
@@ -139,6 +140,12 @@ else is a line in the daily report. Successful days send no message.
 - `daily-video.yml` — 4 crons (morning MAIN 01:00 IST, BACKUP 07:00 IST;
   evening MAIN 12:00 IST, BACKUP 18:00 IST): `--from-queue` build +
   publish, artifact upload, save state + DB + report.
+- Healthchecks.io (optional, free): `research.yml` and `daily-video.yml`
+  ping `/start` at job start, plain on success, `/fail` on failure
+  (`scripts/healthchecks.py`, env `HEALTHCHECKS_RESEARCH_URL` /
+  `HEALTHCHECKS_DAILY_URL`; absent = skipped silently, ping failure
+  never fails a job). A cron that fires late or never fires alerts
+  instead of silently dropping a day's videos.
 - `weekly-learning.yml` — Sundays 23:30 IST (18:00 UTC): analytics →
   strategy.md + DB. `script-drafts.yml` is DELETED (replaced by
   research.yml). `token-health.yml` (Mondays) and `publish.yml`
