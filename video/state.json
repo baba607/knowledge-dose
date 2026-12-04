@@ -91,6 +91,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "suraj-roshni-8-minute": {
+   "at": "2026-12-04T08:58:20+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1863317032130703",
+    "instagram": "18257112787309192",
+    "youtube": "A_DQF-iQ614"
+   },
+   "failures": [],
+   "fingerprint": "c1eb9a4e48bcc868",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
