@@ -1,16 +1,16 @@
 {
-  "date": "2026-12-04",
+  "date": "2026-12-05",
   "video1": {
-    "topic_id": "train-waitlist-confirm",
-    "category": "daily",
+    "topic_id": "it-s-official-voyager-1-is-the-first-spacecraft-to-reach-one-light-day-from-eart",
+    "category": "tech",
     "slot": "morning",
-    "score": 7.11
+    "score": 7.03
   },
   "video2": {
-    "topic_id": "ai-ai",
-    "category": "tech",
+    "topic_id": "dengue-platelets-myth",
+    "category": "health",
     "slot": "evening",
-    "score": 6.1
+    "score": 6.49
   },
   "same_category_exception": null
 }
