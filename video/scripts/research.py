@@ -169,6 +169,121 @@ def _research_rss():
     return found
 
 
+# -- (b2) viral outliers: multiple over own channel's median -------
+# Concept (from a human YouTube skill pack's IDEA, not its code):
+# raw views rank channel size, not ideas — a video's multiple over
+# its OWN channel's median is the signal. Written from scratch here
+# with the official YouTube Data API only (no yt-dlp, no scraping,
+# no login) and the existing YOUTUBE_* secrets.
+# Quota: 3 query searches (300) + at most 5 channel searches (500) +
+# a few videos.list calls (1 each) = ~810 units/day of the 10,000
+# free daily quota. Any API failure skips that channel only.
+YT_OUTLIER_CHANNELS = 5      # top channels per run (quota-bounded)
+YT_OUTLIER_MIN_VIDEOS = 4    # fewer videos -> median means nothing
+YT_OUTLIER_BONUS_AT = 2.0    # multiple >= 2 -> +1 trend/viral
+YT_OUTLIER_BIG_AT = 5.0      # multiple >= 5 -> +2 trend/viral
+
+
+def _channel_recent_views(access, channel_id):
+    """{video_id: views} for the channel's 10 most recent videos, or
+    None when fewer than YT_OUTLIER_MIN_VIDEOS have views (a median
+    means nothing) or on any API failure. Raises on API errors —
+    the caller treats that as 'skip this channel'."""
+    import requests
+    r = requests.get(
+        "https://www.googleapis.com/youtube/v3/search",
+        params={"part": "id", "channelId": channel_id, "type": "video",
+                "order": "date", "maxResults": "10"},
+        headers={"Authorization": f"Bearer {access}"},
+        timeout=TIMEOUT)
+    r.raise_for_status()
+    ids = [(it.get("id") or {}).get("videoId")
+           for it in r.json().get("items", [])]
+    ids = [v for v in ids if v]
+    if len(ids) < YT_OUTLIER_MIN_VIDEOS:
+        return None
+    r = requests.get(
+        "https://www.googleapis.com/youtube/v3/videos",
+        params={"part": "statistics", "id": ",".join(ids)},
+        headers={"Authorization": f"Bearer {access}"},
+        timeout=TIMEOUT)
+    r.raise_for_status()
+    views = {}
+    for it in r.json().get("items", []):
+        v = int((it.get("statistics") or {}).get("viewCount") or 0)
+        if v > 0:
+            views[it.get("id")] = v
+    if len(views) < YT_OUTLIER_MIN_VIDEOS:
+        return None
+    return views
+
+
+def _viral_outliers(access, candidates):
+    """BONUS signal only: for the top candidate channels, compare each
+    candidate video's views against its own channel's median. Adds
+    topic['viral_multiple'] and bumps trend_score/viral_potential by
+    +1 (multiple >= 2) or +2 (multiple >= 5), capped at 10. Never a
+    replacement for the existing scores, never a hard gate. Any API
+    failure skips that channel only. Returns the number bumped.
+    candidates: [(topic_dict, video_id, channel_id)]."""
+    import requests
+    import statistics
+    from collections import defaultdict
+    by_channel = defaultdict(list)
+    for topic, vid, ch in candidates:
+        if vid and ch:
+            by_channel[ch].append((topic, vid))
+    channels = sorted(by_channel, key=lambda c: -len(by_channel[c])) \
+        [:YT_OUTLIER_CHANNELS]
+    bumped = 0
+    for ch in channels:
+        try:
+            views = _channel_recent_views(access, ch)
+            if views is None:
+                continue
+            median = statistics.median(list(views.values()))
+            if not median:
+                continue
+            missing = [vid for _, vid in by_channel[ch]
+                       if vid not in views]
+            if missing:
+                r = requests.get(
+                    "https://www.googleapis.com/youtube/v3/videos",
+                    params={"part": "statistics",
+                            "id": ",".join(missing)},
+                    headers={"Authorization": f"Bearer {access}"},
+                    timeout=TIMEOUT)
+                r.raise_for_status()
+                for it in r.json().get("items", []):
+                    v = int((it.get("statistics") or {})
+                            .get("viewCount") or 0)
+                    if v > 0:
+                        views[it.get("id")] = v
+            for topic, vid in by_channel[ch]:
+                v = views.get(vid)
+                if not v:
+                    continue
+                multiple = v / median
+                topic["viral_multiple"] = round(multiple, 2)
+                if multiple >= YT_OUTLIER_BIG_AT:
+                    bump = 2
+                elif multiple >= YT_OUTLIER_BONUS_AT:
+                    bump = 1
+                else:
+                    continue
+                topic["trend_score"] = min(
+                    10, int(topic.get("trend_score", 5)) + bump)
+                topic["viral_potential"] = min(
+                    10, int(topic.get("viral_potential", 5)) + bump)
+                bumped += 1
+                print(f"research: viral outlier x{multiple:.1f} — "
+                      f"{(topic.get('title') or '')[:50]}")
+        except Exception as e:
+            print(f"research: viral outliers for channel skipped ({e})")
+            continue
+    return bumped
+
+
 # -- (b) YouTube Data API search --------------------------------------
 def _research_youtube():
     import requests
@@ -188,6 +303,7 @@ def _research_youtube():
         r.raise_for_status()
         access = r.json()["access_token"]
         found = []
+        candidates = []
         for query, category in YOUTUBE_QUERIES:
             r = requests.get(
                 "https://www.googleapis.com/youtube/v3/search",
@@ -198,12 +314,28 @@ def _research_youtube():
                 timeout=TIMEOUT)
             r.raise_for_status()
             for item in r.json().get("items", []):
-                title = (item.get("snippet") or {}).get("title") or ""
+                snip = item.get("snippet") or {}
+                title = snip.get("title") or ""
                 if title:
-                    found.append(make_topic(
+                    topic = make_topic(
                         title, category,
-                        f"youtube search: {query}", "youtube"))
-        _note("youtube_search", "ok", len(found))
+                        f"youtube search: {query}", "youtube")
+                    found.append(topic)
+                    candidates.append((
+                        topic,
+                        (item.get("id") or {}).get("videoId") or "",
+                        snip.get("channelId") or ""))
+        # Viral-outlier bonus (best-effort, never blocks the source).
+        detail = ""
+        if candidates:
+            try:
+                n = _viral_outliers(access, candidates)
+                if n:
+                    detail = (f"{n} viral outlier(s) "
+                              "x>=2 own-channel median")
+            except Exception as e:
+                print(f"research: viral outliers skipped ({e})")
+        _note("youtube_search", "ok", len(found), detail)
         return found
     except Exception as e:  # noqa: BLE001 — best-effort
         print(f"research: YouTube search failed: {e}")

@@ -262,6 +262,161 @@ def learn(db, notes):
     return bumped, lowered
 
 
+# ------------------------------------------------------- comment triage
+# Concept (from a human YouTube skill pack's IDEA, not its code):
+# the comment section is a retention surface — triage it into piles
+# and let the QUESTIONS become next video topics. Written from
+# scratch here, Hindi-aware, read-only (KD never auto-replies).
+QUESTION_WORDS = (
+    "क्या", "कैसे", "क्यों", "कब", "कहाँ", "कौन", "कितना", "कितने",
+    "किस", "किसका", "किसे", "कौन-सा", "कौनसा",
+)
+CORRECTION_WORDS = ("गलत", "सही नहीं", "गलत जानकारी", "झूठ",
+                    "असल में", "दरअसल")
+PRAISE_WORDS = ("बहुत बढ़िया", "बहुत अच्छा", "शानदार", "धन्यवाद",
+                "लाजवाब", "मज़ेदार", "सुंदर", "अच्छा लगा",
+                "बहुत सुंदर", "बहुत उपयोगी", "बहुत जानकारी")
+PRAISE_EMOJI = ("❤", "👍", "🙏", "😍", "👏", "🔥", "💯")
+BAIT_WORDS = ("सब्सक्राइब करो", "subscribe karo", "मेरा चैनल",
+              "फॉलो करो", "follow karo", "लाइक करो", "like karo",
+              "paise kamao", "earn money", "पैसे कमाओ")
+
+_QUESTION_CAT_WORDS = {
+    "health": ("बीमारी", "सेहत", "दवा", "डॉक्टर", "लक्षण", "इलाज",
+               "ब्लड", "शुगर", "बीपी", "दर्द", "बुखार", "विटामिन",
+               "डायबिटीज", "दिल", "नींद", "वज़न", "मोटापा", "दांत"),
+    "tech": ("मोबाइल", "फोन", "एआई", "ai", "यूट्यूब", "ऐप",
+             "इंटरनेट", "कंप्यूटर", "लैपटॉप", "पासवर्ड", "व्हाट्सऐप",
+             "इंस्टाग्राम", "चार्ज", "बैटरी", "5g", "सॉफ्टवेयर",
+             "ऑनलाइन"),
+    "daily": ("बिजली", "ट्रेन", "टिकट", "खाना", "पैसा", "घर",
+              "पानी", "बिल", "राशन", "किराया", "बैंक", "बचत",
+              "सैलरी", "नौकरी", "पढ़ाई", "परीक्षा"),
+}
+
+
+def triage_comment(text):
+    """One comment -> (pile, reason). Piles: question, correction,
+    praise, bait, other. Order matters — a question containing a
+    correction word is still a question; a link is bait first.
+    NOTE: \b fails after Devanagari vowel signs (matras are category
+    Mn, not "word" chars), so Hindi word boundaries use a custom
+    boundary over the Devanagari block + \\w."""
+    t = (text or "").strip()
+    if not t:
+        return "other", "empty"
+    low = t.lower()
+    if "http" in low or "www." in low:
+        return "bait", "link"
+    _word_ch = r"[\w\u0900-\u097F]"
+    _bnd = (rf"(?:(?<!{_word_ch})(?={_word_ch})|"
+            rf"(?<={_word_ch})(?!{_word_ch}))")
+    if "?" in t or any(
+            re.search(_bnd + re.escape(w) + _bnd, low)
+            for w in QUESTION_WORDS):
+        return "question", "question word / ?"
+    if any(w in low for w in CORRECTION_WORDS):
+        return "correction", "correction word"
+    if (any(w in low for w in PRAISE_WORDS)
+            or any(e in t for e in PRAISE_EMOJI)
+            or "subscribe kar diya" in low
+            or "सब्सक्राइब कर दिया" in low):
+        return "praise", "praise word / emoji"
+    if any(w in low for w in BAIT_WORDS):
+        return "bait", "promo / bait"
+    return "other", "no pile matched"
+
+
+def _question_category(question):
+    """Category for an audience question, by keyword; 'facts' default."""
+    low = (question or "").lower()
+    for cat, words in _QUESTION_CAT_WORDS.items():
+        if any(w in low for w in words):
+            return cat
+    return "facts"
+
+
+def _triage_slug(question):
+    """Stable id slug for a question (Devanagari-safe: topic_db's
+    slugify falls back to a hash for pure-Devanagari text)."""
+    if _tdb is not None:
+        return _tdb.slugify(question)
+    import hashlib
+    return "topic-" + hashlib.sha1(
+        (question or "").encode("utf-8")).hexdigest()[:8]
+
+
+def triage_comments(comments_by_video, db, notes):
+    """Triage all fetched comments. Repeated questions (>=2
+    occurrences) become DISCOVERED topics (source 'audience_comments',
+    category by keyword, the question recorded in audience_question).
+    Corrections are logged in the weekly report for verification.
+    Praise/bait are counted only. NO auto-replies — KD never replies
+    to comments. Returns (counts_dict, topics_added)."""
+    counts = {"question": 0, "correction": 0, "praise": 0, "bait": 0,
+              "other": 0}
+    questions = {}
+    corrections = []
+    for vid, texts in (comments_by_video or {}).items():
+        for text in texts or []:
+            pile, _reason = triage_comment(text)
+            counts[pile] = counts.get(pile, 0) + 1
+            if pile == "question":
+                clean = " ".join((text or "").split()).strip()
+                norm = clean.rstrip("?").strip().lower()
+                if len(norm) >= 10:
+                    slot = questions.setdefault(
+                        norm, {"text": clean, "n": 0})
+                    slot["n"] += 1
+            elif pile == "correction" and len(corrections) < 5:
+                corrections.append(
+                    " ".join((text or "").split()).strip()[:120])
+    added = 0
+    for norm, q in sorted(questions.items(), key=lambda kv: -kv[1]["n"]):
+        if q["n"] < 2:
+            continue
+        question = q["text"].rstrip("?").strip()
+        if len(question) < 10 or len(question) > 140:
+            continue
+        tid = f"comment-{_triage_slug(question)}"
+        if db.get(tid) is not None:
+            continue
+        probe = {"topic": question, "title": question}
+        if _tdb is not None and db.find_duplicates(probe):
+            continue
+        ok, _reason = db.add({
+            "id": tid,
+            "topic": question, "title": question,
+            "category": _question_category(question), "slot": None,
+            "hook": q["text"], "desc_extra": "", "script": "",
+            "image_query": question[:60], "stock_query": "",
+            "research_source": "audience_comments",
+            "research_date": ist_today().isoformat(),
+            "trend_score": 5, "viral_potential": 5,
+            "search_potential": 6, "audience_interest": 8,
+            "share_potential": 5, "practical_value": 7,
+            "accuracy_confidence": 0.7,
+            "status": "DISCOVERED", "script_status": "none",
+            "video_status": "not_built", "published_platforms": [],
+            "publishing_date": None, "performance": {},
+            "reuse_eligible": False, "verified_sources": [],
+            "verification_date": None, "verification_notes": "",
+            "audience_question": q["text"],
+        })
+        if ok:
+            added += 1
+    notes.append(f"comment triage: {counts['question']} questions, "
+                 f"{counts['correction']} corrections, "
+                 f"{counts['praise']} praise, {counts['bait']} bait, "
+                 f"{counts['other']} other.")
+    if added:
+        notes.append(f"repeated audience questions → {added} new "
+                     "DISCOVERED topic(s) (source audience_comments).")
+    for c in corrections[:3]:
+        notes.append(f"correction to verify: {c}")
+    return counts, added
+
+
 def comment_ideas(comments_by_video, db, notes):
     """Questions from comments -> DISCOVERED topics (research_source
     'audience comment'). Returns how many were added."""
@@ -469,6 +624,10 @@ def main():
 
     learn(db, notes)
     if comments:
+        # Triage FIRST: repeated questions get the audience_comments
+        # treatment (category by keyword); comment_ideas then adds
+        # the remaining single questions (deduped, so nothing doubles).
+        triage_comments(comments, db, notes)
         comment_ideas(comments, db, notes)
     else:
         notes.append("comment ideas: no YouTube comments fetched "

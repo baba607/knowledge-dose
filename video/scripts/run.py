@@ -1163,15 +1163,20 @@ def main():
     meta = gen_meta.generate(topics, topic,
                              category=queue_category or "facts",
                              safety_notes=queue_notes)
+    # Thumbnail overlay text (make_video draws the topic title on the
+    # card) — the package lint checks title + thumbnail as one pairing.
+    thumb_text = (topic.get("title") or "").split("|")[0].strip()
     if meta:
         meta = gen_meta.verify_seo(meta, topic,
-                                   category=queue_category or "facts")
+                                   category=queue_category or "facts",
+                                   thumbnail_text=thumb_text)
         print("metadata: Gemini dynamic (title/tags is video ke hisaab se)")
     else:
         meta = platform_texts(topics, topic,
                               category=queue_category or "facts")
         meta = gen_meta.verify_seo(meta, topic,
-                                   category=queue_category or "facts")
+                                   category=queue_category or "facts",
+                                   thumbnail_text=thumb_text)
         print("metadata: fallback (per-platform, content-derived)")
     caption = meta["caption"]
     description = meta.get("yt_description") or meta["description"]
