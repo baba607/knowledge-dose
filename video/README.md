@@ -43,6 +43,7 @@ verify.py         SOURCE VERIFICATION + SAFETY GATE (see below)
 select_topics.py  DUPLICATE CHECK → CATEGORY BALANCE CHECK → SCORING
       ↓           → BEST 2 TOPICS → queue.json (tomorrow, 08:00 + 19:00)
 gen_scripts.py    SCRIPT GENERATION (Gemini, Groq backup) + verify.py QC
+      ↓           → hook scored (hook_score.py; weak hook = 1 redraft)
       ↓           → scripts into topics_db.json (SCRIPTED)
 run.py            VOICE (Kokoro) → VISUALS (Wikimedia) → FFMPEG RENDER
       ↓           → SUBTITLES + BRANDING → FINAL QUALITY CHECK
@@ -51,6 +52,7 @@ publish_*         AUTOMATIC PUBLISHING (FB Page + IG Reels + YT Shorts)
 state.json + topics_db.json   PUBLISHED (+ platforms + date)
       ↓
 analytics.py      ANALYTICS COLLECTION (weekly) → PERFORMANCE LEARNING
+      ↓           → comment triage: repeated questions → new topics
       ↓           → scores + strategy.md updated
       └─────→ NEXT DAY RESEARCH → REPEAT FOREVER
 ```
@@ -196,6 +198,7 @@ report (`content/reports/YYYY-MM-DD.md`).
 
 Scripts: `run.py`, `make_video.py`, `gen_scripts.py`, `gen_meta.py`,
 `word_captions.py`, `stock_media.py`, `openrouter.py`, `thumbnail.py`,
+`hook_score.py`, `package_lint.py`,
 `preflight.py`, `vault.py`, `gh_release.py`, `publish_fb.py`,
 `publish_ig.py`, `publish_yt.py`, `post_comment.py`, `summary.py`,
 `keyword_research.py`, `yt_auth_local.py`, `topic_db.py`, `research.py`,

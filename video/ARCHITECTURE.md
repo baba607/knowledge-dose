@@ -18,15 +18,17 @@ Sunday     weekly-learning.yml: analytics → strategy.md + score updates
 | Module | Job | In / Out |
 |---|---|---|
 | `topic_db.py` | Topic database engine | `topics_db.json` (JSON, human-readable) |
-| `research.py` | Nightly discovery, 20–50 topics | free sources → DISCOVERED topics |
+| `research.py` | Nightly discovery, 20–50 topics (+ viral-outlier bonus: views vs own-channel median, YT API only) | free sources → DISCOVERED topics |
 | `healthchecks.py` | Healthchecks.io ping helper (optional, never blocks) | env ping URL → /start, ok, /fail |
 | `verify.py` | Safety + source gate | allowlist/blocklist/disclaimer |
 | `select_topics.py` | Daily pick: exactly 2, different categories | `queue.json` |
-| `gen_scripts.py` | Script drafts for queued topics (+QC) | Gemini → Groq → fallback |
-| `gen_meta.py` | Per-video title/caption/tags | Gemini → Groq → rotation fallback |
+| `gen_scripts.py` | Script drafts for queued topics (+QC); hook scored, 1 redraft if weak | Gemini → Groq → fallback |
+| `gen_meta.py` | Per-video title/caption/tags (+ package lint: title vs thumbnail text, warning-only) | Gemini → Groq → rotation fallback |
+| `hook_score.py` | Hook scoring (5-property panel, 21 Hindi formulas, advisory only) | script opening → score + formula |
+| `package_lint.py` | Title + thumbnail joint lint (warning-only) | (yt_title, thumbnail_text) → issues/notes |
 | `run.py` | Orchestrator: `--from-queue` (fallback: `topics.json`) | build → vault → publish → state + DB |
 | `make_video.py` | TTS → photos → karaoke → music → MP4 | 1080×1920, 60–90s |
-| `analytics.py` | Weekly learning | stats → `strategy.md` + DB scores |
+| `analytics.py` | Weekly learning (+ comment triage → audience topics) | stats → `strategy.md` + DB scores |
 | `daily_report.py` | The ONLY routine output | `content/reports/YYYY-MM-DD.md`, `content/ALERTS.md` |
 | `publish_fb/ig/yt.py` | Platform publishing | Graph v27.0 / YT Data API v3 |
 | `vault.py`, `preflight.py`, `summary.py`, `word_captions.py`, `stock_media.py`, `keyword_research.py`, `gh_release.py`, `post_comment.py`, `yt_auth_local.py` | Supporting (unchanged from V2) | — |
