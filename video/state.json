@@ -107,6 +107,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "narak-darwaza": {
+   "at": "2026-12-04T13:34:05+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1120803127446891",
+    "instagram": "18043027832890184",
+    "youtube": "FuCN_OqT_is"
+   },
+   "failures": [],
+   "fingerprint": "c1e38ac78824fdaf",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
