@@ -289,5 +289,44 @@ class TestVerifySeo(unittest.TestCase):
         self.assertLessEqual(len(", ".join(meta["yt_tags"])), 480)
 
 
+class TestVerifySeoPackage(unittest.TestCase):
+    """Package lint inside verify_seo: warning-only, stored on the
+    meta dict as package_lint, never blocks or rewrites a title."""
+
+    def test_clean_pairing_has_no_package_issues(self):
+        meta = gen_meta.verify_seo(dict(GOOD), TOPIC, keywords=KW,
+                                   category="facts",
+                                   thumbnail_text="शहद कभी खराब नहीं होता")
+        lint = meta["package_lint"]
+        self.assertEqual(lint["issues"], [])
+
+    def test_long_title_and_repeating_thumb_flagged(self):
+        meta = dict(GOOD)
+        meta["yt_title"] = ("शहद कभी खराब नहीं होता — 3000 साल पुराना "
+                            "रहस्य और विज्ञान की कहानी")
+        meta = gen_meta.verify_seo(meta, TOPIC, keywords=KW,
+                                   category="facts",
+                                   thumbnail_text=meta["yt_title"])
+        issues = meta["package_lint"]["issues"]
+        self.assertTrue(any("over 60" in i for i in issues))
+        self.assertTrue(any("repeats the long title" in i for i in issues))
+        # Warning only: the title itself is left as-is.
+        self.assertTrue(meta["yt_title"].startswith("शहद"))
+
+    def test_no_thumbnail_text_runs_title_checks_only(self):
+        meta = gen_meta.verify_seo(dict(GOOD), TOPIC, keywords=KW,
+                                   category="facts")
+        lint = meta["package_lint"]
+        self.assertTrue(any("no separate thumbnail text" in n
+                            for n in lint["notes"]))
+
+    def test_verify_seo_never_raises_on_weird_thumb_text(self):
+        meta = gen_meta.verify_seo(dict(GOOD), TOPIC, keywords=KW,
+                                   category="facts",
+                                   thumbnail_text=12345)
+        self.assertIn("yt_title", meta)
+        self.assertIn("package_lint", meta)
+
+
 if __name__ == "__main__":
     unittest.main()

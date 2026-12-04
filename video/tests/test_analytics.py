@@ -160,5 +160,75 @@ class TestApiFailureIsExitZero(unittest.TestCase):
             self.assertEqual(analytics.ig_insights("123", "tok"), {})
 
 
+class TestCommentTriage(unittest.TestCase):
+    def _db(self, topics):
+        tmp = tempfile.TemporaryDirectory()
+        path = os.path.join(tmp.name, "topics_db.json")
+        db = TopicDB(path)
+        db.load()
+        for t in topics:
+            db.add(t)
+        self.addCleanup(tmp.cleanup)
+        return db
+
+    def test_piles_classified_hindi_aware(self):
+        self.assertEqual(
+            analytics.triage_comment("विटामिन डी की कमी के लक्षण क्या हैं?")[0],
+            "question")
+        self.assertEqual(
+            analytics.triage_comment("ये जानकारी गलत है, सही नहीं है")[0],
+            "correction")
+        self.assertEqual(
+            analytics.triage_comment("बहुत बढ़िया वीडियो, धन्यवाद!")[0],
+            "praise")
+        self.assertEqual(
+            analytics.triage_comment("मेरा चैनल देखो http://example.com")[0],
+            "bait")
+        self.assertEqual(
+            analytics.triage_comment("subscribe karo please")[0], "bait")
+        self.assertEqual(analytics.triage_comment("ok")[0], "other")
+        self.assertEqual(analytics.triage_comment("")[0], "other")
+        # A question containing a correction word is still a question.
+        self.assertEqual(
+            analytics.triage_comment("क्या ये जानकारी गलत है?")[0],
+            "question")
+
+    def test_repeated_question_becomes_topic(self):
+        db = self._db([])
+        notes = []
+        q = "विटामिन डी की कमी के लक्षण क्या हैं?"
+        comments = {"vid1": [q, "बहुत बढ़िया!"],
+                    "vid2": [q, "subscribe karo please"]}
+        counts, added = analytics.triage_comments(comments, db, notes)
+        self.assertEqual(added, 1)
+        self.assertEqual(counts["question"], 2)
+        self.assertEqual(counts["praise"], 1)
+        self.assertEqual(counts["bait"], 1)
+        discovered = db.by_status("DISCOVERED")
+        self.assertEqual(len(discovered), 1)
+        self.assertEqual(discovered[0]["research_source"],
+                         "audience_comments")
+        self.assertEqual(discovered[0]["category"], "health")
+        self.assertEqual(discovered[0]["audience_question"], q)
+
+    def test_single_question_not_added_by_triage(self):
+        db = self._db([])
+        notes = []
+        comments = {"vid1": ["विटामिन डी की कमी के लक्षण क्या हैं?"]}
+        counts, added = analytics.triage_comments(comments, db, notes)
+        self.assertEqual(added, 0)
+        self.assertEqual(counts["question"], 1)
+        self.assertEqual(db.by_status("DISCOVERED"), [])
+
+    def test_corrections_logged_in_notes(self):
+        db = self._db([])
+        notes = []
+        comments = {"vid1": ["ये जानकारी गलत है, सही नहीं है",
+                             "बहुत बढ़िया वीडियो!"]}
+        analytics.triage_comments(comments, db, notes)
+        self.assertTrue(any("correction to verify" in n for n in notes))
+        self.assertTrue(any("comment triage:" in n for n in notes))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -398,5 +398,97 @@ class TestLast30Days(unittest.TestCase):
         tmp.cleanup()
 
 
+class TestViralOutliers(unittest.TestCase):
+    """Viral-multiple bonus in _research_youtube: views vs the
+    channel's own median. Network is mocked; no secrets leak."""
+
+    ENV = {"YOUTUBE_CLIENT_ID": "x", "YOUTUBE_CLIENT_SECRET": "y",
+           "YOUTUBE_REFRESH_TOKEN": "z"}
+    VIEWS = {"v1": 100, "v2": 200, "v3": 300, "v4": 400, "v5": 500,
+             "w1": 50, "w2": 60, "w3": 70, "w4": 80,
+             "va": 10000, "vb": 100, "vc": 999}
+
+    def _fake_post(self, url, data=None, timeout=None):
+        resp = mock.Mock()
+        resp.json.return_value = {"access_token": "tok"}
+        resp.raise_for_status.return_value = None
+        return resp
+
+    def _fake_get(self, url, params=None, headers=None, timeout=None):
+        resp = mock.Mock()
+        resp.raise_for_status.return_value = None
+        if "search" in url and params and params.get("channelId"):
+            ch = params["channelId"]
+            if ch == "ch1":
+                ids = [f"v{i}" for i in range(1, 6)]
+            elif ch == "ch2":
+                ids = [f"w{i}" for i in range(1, 5)]
+            else:  # ch3: only 2 recent videos -> median meaningless
+                ids = ["vc", "vd"]
+            resp.json.return_value = {
+                "items": [{"id": {"videoId": i}} for i in ids]}
+        elif "search" in url:
+            resp.json.return_value = {"items": [
+                {"id": {"videoId": "va"},
+                 "snippet": {"title": "Shahad ke fayde",
+                             "channelId": "ch1"}},
+                {"id": {"videoId": "vb"},
+                 "snippet": {"title": "UPI fraud se bachein",
+                             "channelId": "ch2"}},
+                {"id": {"videoId": "vc"},
+                 "snippet": {"title": "Chhota channel video",
+                             "channelId": "ch3"}},
+            ]}
+        elif "videos" in url:
+            ids = (params.get("id") or "").split(",")
+            resp.json.return_value = {"items": [
+                {"id": i, "statistics": {"viewCount": str(
+                    self.VIEWS.get(i, 0))}} for i in ids]}
+        return resp
+
+    def test_outlier_gets_bonus_and_multiple(self):
+        env = dict(os.environ)
+        env.update(self.ENV)
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("requests.post", self._fake_post), \
+                mock.patch("requests.get", self._fake_get):
+            found = research._research_youtube()
+        by_title = {t["title"]: t for t in found}
+        va = by_title["Shahad ke fayde"]
+        self.assertEqual(va["viral_multiple"], 33.33)
+        # Base youtube scores are 7/7; x33.33 -> +2 (capped at 10).
+        self.assertEqual(va["trend_score"], 9)
+        self.assertEqual(va["viral_potential"], 9)
+        vb = by_title["UPI fraud se bachein"]
+        self.assertEqual(vb["viral_multiple"], 1.54)
+        self.assertEqual(vb["trend_score"], 7)  # no bump below x2
+
+    def test_channel_with_few_videos_skipped(self):
+        env = dict(os.environ)
+        env.update(self.ENV)
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("requests.post", self._fake_post), \
+                mock.patch("requests.get", self._fake_get):
+            found = research._research_youtube()
+        vc = [t for t in found if t["title"] == "Chhota channel video"][0]
+        self.assertNotIn("viral_multiple", vc)
+
+    def test_outlier_api_failure_still_returns_topics(self):
+        def _boom_get(url, params=None, headers=None, timeout=None):
+            if params and params.get("channelId"):
+                raise Exception("channel search failed")
+            return self._fake_get(url, params, headers, timeout)
+
+        env = dict(os.environ)
+        env.update(self.ENV)
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("requests.post", self._fake_post), \
+                mock.patch("requests.get", _boom_get):
+            found = research._research_youtube()
+        # The source still succeeds; the bonus is just skipped.
+        self.assertEqual(len(found), 9)
+        self.assertTrue(all("viral_multiple" not in t for t in found))
+
+
 if __name__ == "__main__":
     unittest.main()
