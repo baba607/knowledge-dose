@@ -234,6 +234,53 @@ def _draft_json(prompt):
     raise RuntimeError("; ".join(errors) or "no AI key set")
 
 
+HOOK_HINT = (
+    "\nHOOK SUDHAAR (lazmi): pehli line ko aur mazboot banao — ek "
+    "sawal (क्या/कैसे/क्यों) ya ek pakka number se shuru karo, ek hi "
+    "idea rakho, aur title ka wada pehli line me saaf dikhao.")
+
+
+def _score_hook_and_maybe_redraft(topic, next_title, category, safety,
+                                  raw):
+    """Score the draft's hook (hook_score.py); if below threshold, try
+    ONE redraft with a hook-focused hint and keep the better hook.
+    Returns (raw, hook_info, redrafted). Never raises — any failure
+    keeps the first draft. Advisory only: a low score never blocks
+    the draft from being verified/published."""
+    import hook_score
+    def _info(r):
+        return hook_score.score_hook(
+            str(r.get("hook") or ""),
+            script=str(r.get("script") or ""),
+            title=topic.get("title") or "")
+    try:
+        info = _info(raw)
+    except Exception as e:
+        print(f"hook score skipped ({e})")
+        return raw, {"score": 0, "formula": "none"}, False
+    print(f"hook score: {topic['id']} {info['score']}/10 "
+          f"({info['formula']})")
+    if info["score"] >= hook_score.HOOK_REGEN_THRESHOLD:
+        return raw, info, False
+    try:
+        raw2 = _draft_json(_prompt(topic, next_title, category=category,
+                                   safety=safety) + HOOK_HINT)
+        script2 = str(raw2.get("script") or "").strip()
+        hook2 = str(raw2.get("hook") or "").strip()
+        if not (600 <= len(script2) <= 1250) or len(hook2) < 10:
+            print(f"hook redraft rejected (bad shape): {topic['id']}")
+            return raw, info, False
+        info2 = _info(raw2)
+        print(f"hook redraft: {topic['id']} {info2['score']}/10 "
+              f"({info2['formula']})")
+        if info2["score"] > info["score"]:
+            return raw2, info2, True
+        return raw, info, False
+    except Exception as e:
+        print(f"hook redraft failed ({e}) — keeping first draft")
+        return raw, info, False
+
+
 def _qc(script, hook):
     """Groq's independent quality pre-check of a draft: is the story
     complete, clean, interesting? Best-effort — returns None when Groq
@@ -349,6 +396,14 @@ def _draft_for_queue():
                 print(f"queue draft rejected (bad shape): {tid} "
                       f"script={len(script)} chars")
                 continue
+            # Hook scoring (advisory only): low score -> ONE redraft
+            # with a hook hint, best of the two kept. Never blocks.
+            raw, hook_info, _redrafted = _score_hook_and_maybe_redraft(
+                topic, next_title, category=entry.get("category"),
+                safety=rec.get("verification_notes", ""), raw=raw)
+            script = str(raw.get("script") or "").strip()
+            hook = str(raw.get("hook") or "").strip()
+            desc = str(raw.get("desc_extra") or "").strip()
             stock = str(raw.get("stock_query") or "").strip()[:60]
             # Health scripts MUST carry the disclaimer. The prompt asks
             # for it; if Gemini omitted it, append the exact string
@@ -403,10 +458,15 @@ def _draft_for_queue():
                           == "APPROVED_BY_AI_QC" else rec.get("status"))
             db.mark(tid, new_status, script=script, hook=hook,
                     desc_extra=desc, stock_query=stock or rec.get("stock_query", ""),
-                    script_status="ready", **verify_fields)
+                    script_status="ready",
+                    hook_score=hook_info.get("score", 0),
+                    hook_formula=hook_info.get("formula", "none"),
+                    **verify_fields)
             drafts["drafts"].append({
                 "id": tid, "hook": hook, "desc_extra": desc,
                 "script": script, "stock_query": stock,
+                "hook_score": hook_info.get("score", 0),
+                "hook_formula": hook_info.get("formula", "none"),
                 "drafted_at": dt.datetime.now(ist).isoformat(timespec="seconds"),
                 "from_queue": queue.get("date"),
             })
@@ -475,9 +535,22 @@ def main():
                 print(f"draft rejected (bad shape): {t['id']} script={len(script)} chars")
                 continue
             stock = str(raw.get("stock_query") or "").strip()[:60]
+            # Hook scoring only (legacy bank path — no redraft here,
+            # to keep LLM cost down; the queue path redrafts once).
+            hook_info = {"score": 0, "formula": "none"}
+            try:
+                import hook_score
+                hook_info = hook_score.score_hook(
+                    hook, script=script, title=t["title"])
+                print(f"hook score: {t['id']} {hook_info['score']}/10 "
+                      f"({hook_info['formula']})")
+            except Exception as e:
+                print(f"hook score skipped for {t['id']}: {e}")
             entry = {
                 "id": t["id"], "hook": hook, "desc_extra": desc,
                 "script": script, "stock_query": stock,
+                "hook_score": hook_info.get("score", 0),
+                "hook_formula": hook_info.get("formula", "none"),
                 "drafted_at": dt.datetime.now(ist).isoformat(timespec="seconds"),
             }
             try:

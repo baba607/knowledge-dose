@@ -560,7 +560,8 @@ def _starts_with_keyword(title, keyword):
     return bool(toks) and t.startswith(toks[0])
 
 
-def _verify_seo(meta, topic, keywords=None, category=None):
+def _verify_seo(meta, topic, keywords=None, category=None,
+                thumbnail_text=None):
     """Pre-publish SEO check + repair. Title keyword se shuru na ho to
     prepend karo (90 chars ke andar fit ho to); unrelated
     hashtags/tags hatao; duplicates hatao; IG aur FB ke hashtag sets
@@ -654,6 +655,25 @@ def _verify_seo(meta, topic, keywords=None, category=None):
         first = desc.split("\n")[0].lower()
         if not _starts_with_keyword(first, mk):
             fixes.append("description: first line lacks keyword (left as-is)")
+    # Package lint: title + thumbnail as ONE pairing (warning-only —
+    # lint kabhi title badalta nahi, post kabhi nahi rokta). The
+    # thumbnail overlay text is the topic title (thumbnail.py draws
+    # it on the card); None means title-side checks only. Garbage
+    # input (no usable title string) skips the lint entirely, so
+    # verify_seo still returns such input unchanged.
+    if isinstance(meta.get("yt_title"), str) \
+            and meta["yt_title"].strip():
+        try:
+            import package_lint
+            lint = package_lint.lint_package(
+                meta["yt_title"], thumbnail_text)
+            meta["package_lint"] = lint
+            for issue in lint["issues"]:
+                fixes.append(f"package: {issue}")
+            for note in lint["notes"]:
+                fixes.append(f"package note: {note}")
+        except Exception as e:
+            fixes.append(f"package lint skipped ({e})")
     if fixes:
         print("seo check: " + "; ".join(fixes))
     else:
@@ -661,14 +681,18 @@ def _verify_seo(meta, topic, keywords=None, category=None):
     return meta
 
 
-def verify_seo(meta, topic, keywords=None, category=None):
+def verify_seo(meta, topic, keywords=None, category=None,
+               thumbnail_text=None):
     """Pre-publish SEO check (see _verify_seo). NEVER raises and NEVER
     blocks a post — worst case it logs a warning and returns the
-    metadata unchanged."""
+    metadata unchanged. thumbnail_text is the text drawn on the
+    YouTube thumbnail card (the topic title); None means title-side
+    package checks only."""
     if not isinstance(meta, dict):
         return meta
     try:
-        return _verify_seo(meta, topic, keywords, category)
+        return _verify_seo(meta, topic, keywords, category,
+                           thumbnail_text)
     except Exception as e:
         print(f"[WARN] seo check skipped ({e}) — publishing with "
               "best available metadata")
