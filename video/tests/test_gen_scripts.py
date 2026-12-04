@@ -249,5 +249,73 @@ class TestOpenRouterChain(unittest.TestCase):
         self.assertEqual(self.sleeps, [10.0])
 
 
+class TestHookRedraft(unittest.TestCase):
+    """Hook scoring wiring: low score -> ONE redraft, best kept.
+    _draft_json is mocked; no network, no keys."""
+
+    TOPIC = {"id": "t1", "title": "शहद कभी खराब नहीं होता",
+             "slot": "morning", "image_query": "honey"}
+    WEAK = {"hook": "आज हम एक कहानी सुनेंगे।",
+            "script": "x" * 700, "desc_extra": "d",
+            "stock_query": "honey"}
+    STRONG = {"hook": ("क्या आप जानते हैं — 97% लोग शहद को गलत तरीके "
+                       "से खाते हैं, और आज बताऊँगा सही तरीका?"),
+              "script": "y" * 700, "desc_extra": "d",
+              "stock_query": "honey"}
+
+    def test_good_hook_no_redraft(self):
+        with mock.patch.object(gen_scripts, "_draft_json") as d:
+            raw, info, redrafted = \
+                gen_scripts._score_hook_and_maybe_redraft(
+                    self.TOPIC, "next", None, "", dict(self.STRONG))
+            d.assert_not_called()
+        self.assertFalse(redrafted)
+        self.assertEqual(raw["hook"], self.STRONG["hook"])
+        self.assertGreaterEqual(info["score"], 6)
+
+    def test_weak_hook_redrafts_once_and_keeps_better(self):
+        with mock.patch.object(gen_scripts, "_draft_json",
+                               return_value=dict(self.STRONG)) as d:
+            raw, info, redrafted = \
+                gen_scripts._score_hook_and_maybe_redraft(
+                    self.TOPIC, "next", None, "", dict(self.WEAK))
+            d.assert_called_once()
+        self.assertTrue(redrafted)
+        self.assertEqual(raw["hook"], self.STRONG["hook"])
+        self.assertGreaterEqual(info["score"], 6)
+
+    def test_weak_redraft_keeps_first(self):
+        with mock.patch.object(gen_scripts, "_draft_json",
+                               return_value=dict(self.WEAK)) as d:
+            raw, info, redrafted = \
+                gen_scripts._score_hook_and_maybe_redraft(
+                    self.TOPIC, "next", None, "", dict(self.WEAK))
+            d.assert_called_once()
+        self.assertFalse(redrafted)
+        self.assertEqual(raw["hook"], self.WEAK["hook"])
+
+    def test_redraft_failure_keeps_first(self):
+        with mock.patch.object(gen_scripts, "_draft_json",
+                               side_effect=Exception("503")) as d:
+            raw, info, redrafted = \
+                gen_scripts._score_hook_and_maybe_redraft(
+                    self.TOPIC, "next", None, "", dict(self.WEAK))
+            d.assert_called_once()
+        self.assertFalse(redrafted)
+        self.assertEqual(raw["hook"], self.WEAK["hook"])
+
+    def test_redraft_bad_shape_keeps_first(self):
+        bad = {"hook": "छोटा", "script": "short", "desc_extra": "d",
+               "stock_query": "honey"}
+        with mock.patch.object(gen_scripts, "_draft_json",
+                               return_value=bad) as d:
+            raw, info, redrafted = \
+                gen_scripts._score_hook_and_maybe_redraft(
+                    self.TOPIC, "next", None, "", dict(self.WEAK))
+            d.assert_called_once()
+        self.assertFalse(redrafted)
+        self.assertEqual(raw["hook"], self.WEAK["hook"])
+
+
 if __name__ == "__main__":
     unittest.main()
