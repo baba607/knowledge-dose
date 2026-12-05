@@ -744,11 +744,15 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.7,
-      "status": "SCRIPTED",
+      "status": "PUBLISHED",
       "script_status": "ready",
-      "video_status": "not_built",
-      "published_platforms": [],
-      "publishing_date": null,
+      "video_status": "published",
+      "published_platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "publishing_date": "2026-12-05",
       "performance": {},
       "reuse_eligible": false,
       "verified_sources": [],
@@ -13383,6 +13387,16 @@
     {
       "topic_id": "ukraine-blew-up-putins-bridge-using-relay-drones-to-bypass-starlink-limits",
       "category": "tech",
+      "platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "date": "2026-12-05"
+    },
+    {
+      "topic_id": "vitamin-d-kami",
+      "category": "health",
       "platforms": [
         "facebook",
         "instagram",

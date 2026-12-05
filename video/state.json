@@ -139,6 +139,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "vitamin-d-kami": {
+   "at": "2026-12-05T13:25:37+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "29630414453262607",
+    "instagram": "18093123161271629",
+    "youtube": "ZeLCHY-vb8s"
+   },
+   "failures": [],
+   "fingerprint": "6b0b451f40f2b098",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
