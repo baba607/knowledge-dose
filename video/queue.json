@@ -1,16 +1,16 @@
 {
-  "date": "2026-12-05",
+  "date": "2026-12-06",
   "video1": {
-    "topic_id": "ukraine-blew-up-putins-bridge-using-relay-drones-to-bypass-starlink-limits",
+    "topic_id": "president-crashes-out-over-nvidia-ceo-jensen-huangs-disastrous-hearing",
     "category": "tech",
     "slot": "morning",
-    "score": 7.03
+    "score": 6.98
   },
   "video2": {
-    "topic_id": "vitamin-d-kami",
-    "category": "health",
+    "topic_id": "til-when-lee-harvey-oswald-wanted-to-defect-to-the-soviet-union-soviet-officials",
+    "category": "facts",
     "slot": "evening",
-    "score": 6.41
+    "score": 6.91
   },
   "same_category_exception": null
 }
