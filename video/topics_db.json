@@ -11728,11 +11728,15 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.75,
-      "status": "SCRIPTED",
+      "status": "PUBLISHED",
       "script_status": "ready",
-      "video_status": "not_built",
-      "published_platforms": [],
-      "publishing_date": null,
+      "video_status": "published",
+      "published_platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "publishing_date": "2026-12-06",
       "performance": {},
       "reuse_eligible": false,
       "verified_sources": [],
@@ -15887,6 +15891,16 @@
     {
       "topic_id": "president-crashes-out-over-nvidia-ceo-jensen-huangs-disastrous-hearing",
       "category": "tech",
+      "platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "date": "2026-12-06"
+    },
+    {
+      "topic_id": "til-when-lee-harvey-oswald-wanted-to-defect-to-the-soviet-union-soviet-officials",
+      "category": "facts",
       "platforms": [
         "facebook",
         "instagram",

@@ -171,6 +171,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "til-when-lee-harvey-oswald-wanted-to-defect-to-the-soviet-union-soviet-officials": {
+   "at": "2026-12-06T13:23:43+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1703689318140571",
+    "instagram": "18031003304875933",
+    "youtube": "UMTE0aDR_4Y"
+   },
+   "failures": [],
+   "fingerprint": "a6d846784dbb7ca9",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
