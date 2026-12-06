@@ -155,6 +155,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "president-crashes-out-over-nvidia-ceo-jensen-huangs-disastrous-hearing": {
+   "at": "2026-12-06T08:10:43+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "4139971742802303",
+    "instagram": "18081305951767077",
+    "youtube": "9TKetOGcCNc"
+   },
+   "failures": [],
+   "fingerprint": "16abdda4f2016339",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
