@@ -30,7 +30,7 @@
       "share_potential": 6,
       "practical_value": 5,
       "accuracy_confidence": 0.85,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -39,7 +39,18 @@
         "youtube"
       ],
       "publishing_date": "2026-12-02",
-      "performance": {},
+      "performance": {
+        "views": 9,
+        "likes": 0,
+        "comments": 0,
+        "ig_likes": 0,
+        "ig_comments": 0,
+        "shares": 0,
+        "saves": 0,
+        "reach": 0,
+        "plays": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": null,
@@ -65,7 +76,7 @@
       "share_potential": 6,
       "practical_value": 5,
       "accuracy_confidence": 0.85,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -74,7 +85,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-02",
-      "performance": {},
+      "performance": {
+        "views": 29,
+        "likes": 1,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": null,
@@ -100,7 +116,7 @@
       "share_potential": 6,
       "practical_value": 5,
       "accuracy_confidence": 0.85,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -109,7 +125,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-04",
-      "performance": {},
+      "performance": {
+        "views": 65,
+        "likes": 2,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": null,
@@ -352,7 +373,7 @@
       "share_potential": 6,
       "practical_value": 5,
       "accuracy_confidence": 0.85,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -361,7 +382,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-02",
-      "performance": {},
+      "performance": {
+        "views": 28,
+        "likes": 3,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": null,
@@ -387,7 +413,7 @@
       "share_potential": 6,
       "practical_value": 5,
       "accuracy_confidence": 0.85,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -396,7 +422,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-02",
-      "performance": {},
+      "performance": {
+        "views": 17,
+        "likes": 2,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": null,
@@ -422,7 +453,7 @@
       "share_potential": 6,
       "practical_value": 5,
       "accuracy_confidence": 0.85,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -431,7 +462,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-03",
-      "performance": {},
+      "performance": {
+        "views": 282,
+        "likes": 8,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": null,
@@ -457,7 +493,7 @@
       "share_potential": 6,
       "practical_value": 5,
       "accuracy_confidence": 0.85,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -466,7 +502,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-04",
-      "performance": {},
+      "performance": {
+        "views": 172,
+        "likes": 5,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": null,
@@ -709,7 +750,7 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.7,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -718,7 +759,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-03",
-      "performance": {},
+      "performance": {
+        "views": 199,
+        "likes": 9,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": "2026-12-02",
@@ -744,7 +790,7 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.7,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -753,7 +799,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-05",
-      "performance": {},
+      "performance": {
+        "views": 87,
+        "likes": 3,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": "2026-12-05",
@@ -8580,7 +8631,7 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.75,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -8589,7 +8640,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-05",
-      "performance": {},
+      "performance": {
+        "views": 25,
+        "likes": 2,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": "2026-12-05",
@@ -8618,7 +8674,7 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.75,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -8627,7 +8683,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-06",
-      "performance": {},
+      "performance": {
+        "views": 1,
+        "likes": 0,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": "2026-12-05",
@@ -11731,7 +11792,7 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.75,
-      "status": "PUBLISHED",
+      "status": "ANALYZED",
       "script_status": "ready",
       "video_status": "published",
       "published_platforms": [
@@ -11740,7 +11801,12 @@
         "youtube"
       ],
       "publishing_date": "2026-12-06",
-      "performance": {},
+      "performance": {
+        "views": 4,
+        "likes": 0,
+        "comments": 0,
+        "collected_at": "2026-12-07"
+      },
       "reuse_eligible": false,
       "verified_sources": [],
       "verification_date": "2026-12-05",
