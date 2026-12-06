@@ -1,13 +1,13 @@
 {
-  "date": "2026-12-06",
+  "date": "2026-12-07",
   "video1": {
-    "topic_id": "president-crashes-out-over-nvidia-ceo-jensen-huangs-disastrous-hearing",
+    "topic_id": "rep-thomas-massie-scoffs-at-nvidia-scandal-says-chips-are-sold-at-best-buy",
     "category": "tech",
     "slot": "morning",
-    "score": 6.98
+    "score": 6.95
   },
   "video2": {
-    "topic_id": "til-when-lee-harvey-oswald-wanted-to-defect-to-the-soviet-union-soviet-officials",
+    "topic_id": "til-about-tongyangxi-was-a-tradition-of-arranged-marriage-dating-back-to-pre-mod",
     "category": "facts",
     "slot": "evening",
     "score": 6.91
