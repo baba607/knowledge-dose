@@ -187,6 +187,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "rep-thomas-massie-scoffs-at-nvidia-scandal-says-chips-are-sold-at-best-buy": {
+   "at": "2026-12-07T08:14:52+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1221481113739496",
+    "instagram": "18110413079325320",
+    "youtube": "KNmJSavWnC8"
+   },
+   "failures": [],
+   "fingerprint": "d02f945e5401e94b",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
