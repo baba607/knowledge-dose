@@ -235,6 +235,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "til-nikola-tesla-claimed-to-have-invented-a-death-ray-weapon-and-offered-it-as-c": {
+   "at": "2026-12-08T19:24:55+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1169238082738452",
+    "instagram": "18089156606711286",
+    "youtube": "1ukWmdJIgO8"
+   },
+   "failures": [],
+   "fingerprint": "173ebedb596b441b",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
