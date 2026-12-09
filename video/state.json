@@ -251,6 +251,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "dil-ek-lakh-dhadkan": {
+   "at": "2026-12-09T09:57:19+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1160268836864741",
+    "instagram": "18136610551685867",
+    "youtube": "9saZ7XtUM1Q"
+   },
+   "failures": [],
+   "fingerprint": "a67a86ea1c87aa89",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
