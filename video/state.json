@@ -267,6 +267,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "ice-is-paying-at-t-to-dig-through-a-mountain-of-call-records-experts-and-lawmake": {
+   "at": "2026-12-10T03:12:19+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1348866137314011",
+    "instagram": "17890542240623945",
+    "youtube": "eble89GxiOc"
+   },
+   "failures": [],
+   "fingerprint": "beb08a3750f1d34a",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
