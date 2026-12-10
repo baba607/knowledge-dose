@@ -299,6 +299,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "jensen-huang-told-one-employee-his-mother-should-have-aborted-him-yelled-at-anot": {
+   "at": "2026-12-11T05:00:38+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1513750430905553",
+    "instagram": "17996410569077670",
+    "youtube": "UW2afcJbtoc"
+   },
+   "failures": [],
+   "fingerprint": "c3d80c68e6358e8a",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
