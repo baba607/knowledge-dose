@@ -283,6 +283,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "chinti-vazan-50-guna": {
+   "at": "2026-12-10T14:08:13+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1162423456746911",
+    "instagram": "18002229042021357",
+    "youtube": "QA4ObP2joX0"
+   },
+   "failures": [],
+   "fingerprint": "94288806e10d47bd",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
