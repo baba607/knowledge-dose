@@ -315,6 +315,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "kela-radioactive": {
+   "at": "2026-12-11T15:28:15+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1138878222249976",
+    "instagram": "17963186817259360",
+    "youtube": "ZDaUgT3IDXs"
+   },
+   "failures": [],
+   "fingerprint": "05a91af92fd18a7f",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
