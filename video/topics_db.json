@@ -16655,11 +16655,15 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.75,
-      "status": "SCRIPTED",
+      "status": "PUBLISHED",
       "script_status": "ready",
-      "video_status": "not_built",
-      "published_platforms": [],
-      "publishing_date": null,
+      "video_status": "published",
+      "published_platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "publishing_date": "2026-12-13",
       "performance": {},
       "reuse_eligible": false,
       "verified_sources": [],
@@ -32891,6 +32895,16 @@
         "youtube"
       ],
       "date": "2026-12-12"
+    },
+    {
+      "topic_id": "nvidia-board-reinstates-jensen-huang-as-president-ceo-and-board-director",
+      "category": "tech",
+      "platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "date": "2026-12-13"
     }
   ]
 }

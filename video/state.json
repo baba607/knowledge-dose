@@ -363,6 +363,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "nvidia-board-reinstates-jensen-huang-as-president-ceo-and-board-director": {
+   "at": "2026-12-13T04:15:32+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1171066018620598",
+    "instagram": "18139098316777257",
+    "youtube": "qHfJcby4jZk"
+   },
+   "failures": [],
+   "fingerprint": "794f8c6d27316880",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
