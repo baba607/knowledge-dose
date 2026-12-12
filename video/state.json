@@ -347,6 +347,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "dimaag-bijli-20-watt": {
+   "at": "2026-12-12T15:55:58+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1170960128636290",
+    "instagram": "18084735404771794",
+    "youtube": "LKSNjumiv8o"
+   },
+   "failures": [],
+   "fingerprint": "c426ebd85b887bdf",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
