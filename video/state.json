@@ -379,6 +379,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "chand-door-ja-raha": {
+   "at": "2026-12-13T13:43:41+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "2218690645390232",
+    "instagram": "18178173595460249",
+    "youtube": "cc-GNcIL75A"
+   },
+   "failures": [],
+   "fingerprint": "979cf25bdb47f726",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }

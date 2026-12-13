@@ -296,11 +296,15 @@
       "share_potential": 6,
       "practical_value": 5,
       "accuracy_confidence": 0.85,
-      "status": "DISCOVERED",
+      "status": "PUBLISHED",
       "script_status": "ready",
-      "video_status": "not_built",
-      "published_platforms": [],
-      "publishing_date": null,
+      "video_status": "published",
+      "published_platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "publishing_date": "2026-12-13",
       "performance": {},
       "reuse_eligible": false,
       "verified_sources": [],
@@ -35730,6 +35734,16 @@
     {
       "topic_id": "nvidia-board-reinstates-jensen-huang-as-president-ceo-and-board-director",
       "category": "tech",
+      "platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "date": "2026-12-13"
+    },
+    {
+      "topic_id": "chand-door-ja-raha",
+      "category": "facts",
       "platforms": [
         "facebook",
         "instagram",
