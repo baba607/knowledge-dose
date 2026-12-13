@@ -1,13 +1,13 @@
 {
-  "date": "2026-12-13",
+  "date": "2026-12-14",
   "video1": {
-    "topic_id": "man-flu-may-have-a-real-biological-basis-studies-show-males-are-more-likely-to-g",
+    "topic_id": "a-us-man-was-found-dead-the-morning-after-eating-a-cheesesteak-likely-from-a-red",
     "category": "facts",
     "slot": "morning",
     "score": 6.91
   },
   "video2": {
-    "topic_id": "nvidia-board-reinstates-jensen-huang-as-president-ceo-and-board-director",
+    "topic_id": "take-two-takes-down-over-3-000-gta-vi-pc-repositories-but-it-may-be-too-late-uno",
     "category": "tech",
     "slot": "evening",
     "score": 6.91
