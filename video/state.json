@@ -395,6 +395,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "prithvi-pani-71-pratishat": {
+   "at": "2026-12-14T14:21:28+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "2578202562689253",
+    "instagram": "18438222745194843",
+    "youtube": "DUcpXCLLMTg"
+   },
+   "failures": [],
+   "fingerprint": "cc30ca3a014532fb",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
