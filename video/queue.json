@@ -1,13 +1,13 @@
 {
-  "date": "2026-12-14",
+  "date": "2026-12-15",
   "video1": {
-    "topic_id": "a-us-man-was-found-dead-the-morning-after-eating-a-cheesesteak-likely-from-a-red",
+    "topic_id": "til-in-1962-a-french-scientist-lived-alone-in-a-cave-for-63-days-with-no-clock-o",
     "category": "facts",
     "slot": "morning",
     "score": 6.91
   },
   "video2": {
-    "topic_id": "take-two-takes-down-over-3-000-gta-vi-pc-repositories-but-it-may-be-too-late-uno",
+    "topic_id": "husband-of-jensen-huangs-mistress-has-much-more-significant-chinese-intelligence",
     "category": "tech",
     "slot": "evening",
     "score": 6.91
