@@ -443,6 +443,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "madhu-makkhi-nritya": {
+   "at": "2026-12-15T20:25:14+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1764062621997012",
+    "instagram": "18079307225679321",
+    "youtube": "sjtNOIZRt7c"
+   },
+   "failures": [],
+   "fingerprint": "8c0d09b845b706d2",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
