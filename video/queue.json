@@ -1,13 +1,13 @@
 {
-  "date": "2026-12-15",
+  "date": "2026-12-16",
   "video1": {
-    "topic_id": "til-in-1962-a-french-scientist-lived-alone-in-a-cave-for-63-days-with-no-clock-o",
+    "topic_id": "til-gonzo-s-dialogue-in-the-muppet-christmas-carol-is-95-faithful-to-dickenss-or",
     "category": "facts",
     "slot": "morning",
     "score": 6.91
   },
   "video2": {
-    "topic_id": "husband-of-jensen-huangs-mistress-has-much-more-significant-chinese-intelligence",
+    "topic_id": "us-cyber-command-hacked-air-force-discovers-chinese-code-in-platform",
     "category": "tech",
     "slot": "evening",
     "score": 6.91
