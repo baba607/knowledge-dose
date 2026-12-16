@@ -459,6 +459,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "us-cyber-command-hacked-air-force-discovers-chinese-code-in-platform": {
+   "at": "2026-12-16T08:12:15+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1528988489121600",
+    "instagram": "18124175767973002",
+    "youtube": "uGoJFQKbvOQ"
+   },
+   "failures": [],
+   "fingerprint": "08f2856d838d6e96",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
