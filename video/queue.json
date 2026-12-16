@@ -1,14 +1,14 @@
 {
-  "date": "2026-12-17",
+  "date": "2026-12-18",
   "video1": {
-    "topic_id": "an-ai-tool-detected-all-13-confirmed-kidney-cancers-among-3-999-people-without-s",
-    "category": "facts",
+    "topic_id": "no-starlink-no-problem-part-deux-ukrainian-student-invents-autopilot-system-for-",
+    "category": "tech",
     "slot": "morning",
     "score": 6.91
   },
   "video2": {
-    "topic_id": "solitaire-was-free-from-windows-3-0-to-windows-7-now-it-shows-mattress-ads-on-wi",
-    "category": "tech",
+    "topic_id": "men-s-sperm-counts-aren-t-plummeting-everywhere-in-denmark-they-held-steady-and-",
+    "category": "facts",
     "slot": "evening",
     "score": 6.91
   },
