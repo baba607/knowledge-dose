@@ -491,6 +491,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "the-us-government-is-under-ai-cyberattack": {
+   "at": "2026-12-18T04:36:34+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1523797369674844",
+    "instagram": "18346647541258724",
+    "youtube": "MCpgpyGWarI"
+   },
+   "failures": [],
+   "fingerprint": "372667c7d875be74",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
