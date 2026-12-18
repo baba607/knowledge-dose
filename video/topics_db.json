@@ -22690,11 +22690,15 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.75,
-      "status": "SCRIPTED",
+      "status": "PUBLISHED",
       "script_status": "ready",
-      "video_status": "not_built",
-      "published_platforms": [],
-      "publishing_date": null,
+      "video_status": "published",
+      "published_platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "publishing_date": "2026-12-18",
       "performance": {},
       "reuse_eligible": false,
       "verified_sources": [],
@@ -52989,6 +52993,16 @@
     {
       "topic_id": "the-us-government-is-under-ai-cyberattack",
       "category": "tech",
+      "platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "date": "2026-12-18"
+    },
+    {
+      "topic_id": "doing-cardio-before-weights-rather-than-the-other-way-round-lowered-average-and-",
+      "category": "facts",
       "platforms": [
         "facebook",
         "instagram",

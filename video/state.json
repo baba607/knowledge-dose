@@ -507,6 +507,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "doing-cardio-before-weights-rather-than-the-other-way-round-lowered-average-and-": {
+   "at": "2026-12-18T18:55:30+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "29695579366769336",
+    "instagram": "17930666805200429",
+    "youtube": "DAU89ewwlvM"
+   },
+   "failures": [],
+   "fingerprint": "10bbedd64b37d025",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
