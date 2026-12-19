@@ -539,6 +539,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "microsoft-president-warns-ai-could-disrupt-critical-food-water-power-infrastruct": {
+   "at": "2026-12-20T04:04:07+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1741565464355722",
+    "instagram": "18662734138004890",
+    "youtube": "fdNhMr7a8Rg"
+   },
+   "failures": [],
+   "fingerprint": "3c5b20aab389c604",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
