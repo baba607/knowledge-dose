@@ -523,6 +523,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "til-david-joyner-the-prime-actor-for-barney-the-dinosaur-and-hip-hop-harry-has-w": {
+   "at": "2026-12-19T18:21:10+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1502332515436226",
+    "instagram": "18106727585180489",
+    "youtube": "skiq--7xaGQ"
+   },
+   "failures": [],
+   "fingerprint": "386ae376e416bfb8",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
