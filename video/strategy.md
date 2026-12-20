@@ -1,10 +1,10 @@
-# Knowledge Dose — Strategy Update (2026-12-14, last 7 days)
+# Knowledge Dose — Strategy Update (2026-12-21, last 7 days)
 
 ## Category performance (avg engagement rate)
 
 - **health**: 0.0399 engagement, 2 videos, 286 views
-- **facts**: 0.0286 engagement, 15 videos, 936 views
-- **tech**: 0.0100 engagement, 8 videos, 53 views
+- **facts**: 0.0209 engagement, 21 videos, 1115 views
+- **tech**: 0.0062 engagement, 13 videos, 58 views
 
 ## Best hooks (top 3 by engagement)
 
@@ -14,9 +14,9 @@
 
 ## Worst performers (avoid these patterns)
 
-- "Jensen Huang told one employee his mother should have aborted him; yelled at ano" (tech, engagement 0.0000)
-- "Rockstar says PS5 Pro can’t handle GTA 6 at 60 FPS | Rockstar’s technology produ" (tech, engagement 0.0000)
-- "NVIDIA Board Reinstates Jensen Huang as President, CEO and Board Director" (tech, engagement 0.0000)
+- "Doing cardio before weights, rather than the other way round, lowered average an" (facts, engagement 0.0000)
+- "TIL David Joyner, the prime actor for Barney the Dinosaur and Hip Hop Harry, has" (facts, engagement 0.0000)
+- "TIL Ancient Roman’s loved their pets as much as we do - “I am in tears, while ca" (facts, engagement 0.0000)
 
 ## Best publish times
 
@@ -28,7 +28,7 @@ Not measurable yet — needs the youtubeAnalytics scope (watch time / retention)
 
 ## Patterns to repeat / avoid
 
-- performance updated for 13 video(s).
-- learning: median engagement 0.0000; 12 strong / 0 weak performers; scores bumped for 0 topics, lowered for 0.
+- performance updated for 11 video(s).
+- learning: median engagement 0.0000; 13 strong / 0 weak performers; scores bumped for 0 topics, lowered for 0.
 - comment ideas: no YouTube comments fetched (secrets/API unavailable or no comments yet).
 
