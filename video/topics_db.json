@@ -24051,11 +24051,15 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.75,
-      "status": "SCRIPTED",
+      "status": "PUBLISHED",
       "script_status": "ready",
-      "video_status": "not_built",
-      "published_platforms": [],
-      "publishing_date": null,
+      "video_status": "published",
+      "published_platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "publishing_date": "2026-12-21",
       "performance": {},
       "reuse_eligible": false,
       "verified_sources": [],
@@ -63984,6 +63988,16 @@
         "youtube"
       ],
       "date": "2026-12-20"
+    },
+    {
+      "topic_id": "gta-vi-unofficial-pc-port-goes-ultrawide-reaches-180-fps-with-frame-generation",
+      "category": "tech",
+      "platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "date": "2026-12-21"
     }
   ]
 }
