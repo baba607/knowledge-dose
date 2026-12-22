@@ -603,6 +603,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "catatumbo-bijli": {
+   "at": "2026-12-22T20:09:35+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1042840078868708",
+    "instagram": "18040385843909107",
+    "youtube": "tako8laNz_U"
+   },
+   "failures": [],
+   "fingerprint": "05664c2f41dd482d",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }

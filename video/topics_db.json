@@ -636,11 +636,15 @@
       "share_potential": 6,
       "practical_value": 5,
       "accuracy_confidence": 0.85,
-      "status": "DISCOVERED",
+      "status": "PUBLISHED",
       "script_status": "ready",
-      "video_status": "not_built",
-      "published_platforms": [],
-      "publishing_date": null,
+      "video_status": "published",
+      "published_platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "publishing_date": "2026-12-22",
       "performance": {},
       "reuse_eligible": false,
       "verified_sources": [],
@@ -67996,6 +68000,16 @@
         "youtube"
       ],
       "date": "2026-12-21"
+    },
+    {
+      "topic_id": "catatumbo-bijli",
+      "category": "facts",
+      "platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "date": "2026-12-22"
     }
   ]
 }
