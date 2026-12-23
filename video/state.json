@@ -651,6 +651,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "gta-vi-modders-are-now-targeting-low-end-gpus-already-hitting-16-fps-on-gtx-1650": {
+   "at": "2026-12-24T05:29:40+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "2508272599702577",
+    "instagram": "17910898209348413",
+    "youtube": "xA7CBK6HT0M"
+   },
+   "failures": [],
+   "fingerprint": "e1342853e39a994a",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
