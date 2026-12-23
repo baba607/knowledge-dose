@@ -619,6 +619,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "microsoft-solitaire-now-costs-20-a-year-to-play-without-ads": {
+   "at": "2026-12-23T05:35:38+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1575546611052053",
+    "instagram": "18152106208572671",
+    "youtube": "na72I-wt4_E"
+   },
+   "failures": [],
+   "fingerprint": "81db1d4c9c936cfd",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
