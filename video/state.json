@@ -683,6 +683,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "fcc-confirms-nbc-will-pull-ad-that-aired-during-snl-special": {
+   "at": "2026-12-25T05:17:44+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "1734553034746689",
+    "instagram": "18044093270847445",
+    "youtube": "NQrrzUErOW8"
+   },
+   "failures": [],
+   "fingerprint": "099c2920a08e0705",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
