@@ -1,13 +1,13 @@
 {
-  "date": "2026-12-25",
+  "date": "2026-12-26",
   "video1": {
-    "topic_id": "fcc-confirms-nbc-will-pull-ad-that-aired-during-snl-special",
+    "topic_id": "president-admits-he-lied-to-nvidia-board-about-jensen-huang",
     "category": "tech",
     "slot": "morning",
     "score": 6.91
   },
   "video2": {
-    "topic_id": "til-that-in-2015-after-passing-ryan-s-law-ontario-became-the-first-province-in-c",
+    "topic_id": "til-the-film-lady-bird-when-released-in-2017-broke-the-record-on-rotten-tomatoes",
     "category": "facts",
     "slot": "evening",
     "score": 6.91
