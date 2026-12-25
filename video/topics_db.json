@@ -28818,11 +28818,15 @@
       "share_potential": 6,
       "practical_value": 6,
       "accuracy_confidence": 0.75,
-      "status": "SCRIPTED",
+      "status": "PUBLISHED",
       "script_status": "ready",
-      "video_status": "not_built",
-      "published_platforms": [],
-      "publishing_date": null,
+      "video_status": "published",
+      "published_platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "publishing_date": "2026-12-25",
       "performance": {},
       "reuse_eligible": false,
       "verified_sources": [],
@@ -80195,6 +80199,16 @@
     {
       "topic_id": "fcc-confirms-nbc-will-pull-ad-that-aired-during-snl-special",
       "category": "tech",
+      "platforms": [
+        "facebook",
+        "instagram",
+        "youtube"
+      ],
+      "date": "2026-12-25"
+    },
+    {
+      "topic_id": "til-that-in-2015-after-passing-ryan-s-law-ontario-became-the-first-province-in-c",
+      "category": "facts",
       "platforms": [
         "facebook",
         "instagram",

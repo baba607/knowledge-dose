@@ -699,6 +699,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "til-that-in-2015-after-passing-ryan-s-law-ontario-became-the-first-province-in-c": {
+   "at": "2026-12-25T19:49:59+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "2409275749909081",
+    "instagram": "18119246714036637",
+    "youtube": "JntZrFEtqTw"
+   },
+   "failures": [],
+   "fingerprint": "b67181b0c16ea465",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
