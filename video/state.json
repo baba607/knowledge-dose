@@ -715,6 +715,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "president-admits-he-lied-to-nvidia-board-about-jensen-huang": {
+   "at": "2026-12-26T05:08:15+05:30",
+   "slot": "morning",
+   "results": {
+    "facebook": "2428801381218240",
+    "instagram": "17921130405493661",
+    "youtube": "YwHOZJtjje4"
+   },
+   "failures": [],
+   "fingerprint": "bfe8e4f704fb7521",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
