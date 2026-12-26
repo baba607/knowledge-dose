@@ -731,6 +731,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "til-the-film-lady-bird-when-released-in-2017-broke-the-record-on-rotten-tomatoes": {
+   "at": "2026-12-26T19:16:15+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1168737632524556",
+    "instagram": "18140981119779179",
+    "youtube": "9Ud5qbbi6hM"
+   },
+   "failures": [],
+   "fingerprint": "3e4f0bd620ad6627",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
