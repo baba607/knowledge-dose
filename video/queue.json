@@ -1,13 +1,13 @@
 {
-  "date": "2026-12-26",
+  "date": "2026-12-27",
   "video1": {
-    "topic_id": "president-admits-he-lied-to-nvidia-board-about-jensen-huang",
+    "topic_id": "someone-built-a-drone-that-spray-paints-flock-cameras-yes-really",
     "category": "tech",
     "slot": "morning",
     "score": 6.91
   },
   "video2": {
-    "topic_id": "til-the-film-lady-bird-when-released-in-2017-broke-the-record-on-rotten-tomatoes",
+    "topic_id": "a-new-study-suggests-that-using-cannabis-at-any-point-in-your-life-may-have-anti",
     "category": "facts",
     "slot": "evening",
     "score": 6.91
