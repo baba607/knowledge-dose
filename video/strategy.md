@@ -1,10 +1,10 @@
-# Knowledge Dose — Strategy Update (2026-12-21, last 7 days)
+# Knowledge Dose — Strategy Update (2026-12-28, last 7 days)
 
 ## Category performance (avg engagement rate)
 
 - **health**: 0.0399 engagement, 2 videos, 286 views
-- **facts**: 0.0209 engagement, 21 videos, 1115 views
-- **tech**: 0.0062 engagement, 13 videos, 58 views
+- **facts**: 0.0161 engagement, 28 videos, 1214 views
+- **tech**: 0.0044 engagement, 18 videos, 66 views
 
 ## Best hooks (top 3 by engagement)
 
@@ -14,9 +14,9 @@
 
 ## Worst performers (avoid these patterns)
 
-- "Doing cardio before weights, rather than the other way round, lowered average an" (facts, engagement 0.0000)
-- "TIL David Joyner, the prime actor for Barney the Dinosaur and Hip Hop Harry, has" (facts, engagement 0.0000)
-- "TIL Ancient Roman’s loved their pets as much as we do - “I am in tears, while ca" (facts, engagement 0.0000)
+- "TIL that in 2015, after passing Ryan's Law, Ontario became the first province in" (facts, engagement 0.0000)
+- "TIL the film Lady Bird, when released in 2017, broke the record on Rotten Tomato" (facts, engagement 0.0000)
+- "A new study suggests that using cannabis at any point in your life may have anti" (facts, engagement 0.0000)
 
 ## Best publish times
 
@@ -28,7 +28,7 @@ Not measurable yet — needs the youtubeAnalytics scope (watch time / retention)
 
 ## Patterns to repeat / avoid
 
-- performance updated for 11 video(s).
-- learning: median engagement 0.0000; 13 strong / 0 weak performers; scores bumped for 0 topics, lowered for 0.
+- performance updated for 12 video(s).
+- learning: median engagement 0.0000; 14 strong / 0 weak performers; scores bumped for 0 topics, lowered for 0.
 - comment ideas: no YouTube comments fetched (secrets/API unavailable or no comments yet).
 
