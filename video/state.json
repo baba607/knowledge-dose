@@ -747,6 +747,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "a-new-study-suggests-that-using-cannabis-at-any-point-in-your-life-may-have-anti": {
+   "at": "2026-12-27T19:29:17+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1172249428869629",
+    "instagram": "18121690397021250",
+    "youtube": "B-KuHENqxyA"
+   },
+   "failures": [],
+   "fingerprint": "73f8410528d1fd56",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
