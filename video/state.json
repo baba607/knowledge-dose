@@ -763,6 +763,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "13-of-lung-cancer-cases-never-smoked-study-of-106-029-people-finds": {
+   "at": "2026-12-28T22:44:38+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1650720333561587",
+    "instagram": "18386506390210036",
+    "youtube": "cDukEA2UllM"
+   },
+   "failures": [],
+   "fingerprint": "3d6f8bfe0070f3e9",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
