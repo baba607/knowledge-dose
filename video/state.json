@@ -779,6 +779,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "nazca-rekhayein": {
+   "at": "2026-12-29T04:26:22+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "1494213172120639",
+    "instagram": "17973868314196412",
+    "youtube": "D99aMCj3uyQ"
+   },
+   "failures": [],
+   "fingerprint": "b8c639b6534c810b",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
