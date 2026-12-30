@@ -1,13 +1,13 @@
 {
-  "date": "2026-12-31",
+  "date": "2027-01-01",
   "video1": {
-    "topic_id": "world-leaders-warn-of-ai-driven-catastrophe-within-months-possibly-weeks",
+    "topic_id": "jensen-huang-admits-to-at-least-two-more-extramarital-affairs-with-foreign-natio",
     "category": "tech",
     "slot": "morning",
     "score": 6.91
   },
   "video2": {
-    "topic_id": "new-research-has-found-that-spending-time-with-others-and-being-social-not-only-",
+    "topic_id": "til-that-nfl-teams-are-required-to-provide-the-visiting-team-with-three-dozen-sl",
     "category": "facts",
     "slot": "evening",
     "score": 6.91
