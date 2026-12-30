@@ -795,6 +795,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "voynich-pandulipi": {
+   "at": "2026-12-30T20:18:28+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "2385104748997747",
+    "instagram": "18118180889177650",
+    "youtube": "5CnmChql1dM"
+   },
+   "failures": [],
+   "fingerprint": "f20a5934d01743f2",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
