@@ -811,6 +811,22 @@
     "instagram": "done",
     "youtube": "failed"
    }
+  },
+  "chamakta-samundar": {
+   "at": "2026-12-31T20:31:16+05:30",
+   "slot": "evening",
+   "results": {
+    "facebook": "4719248774984496",
+    "instagram": "18137806733492574",
+    "youtube": "mVNzFiC1vX8"
+   },
+   "failures": [],
+   "fingerprint": "7a2c4c56bb726c59",
+   "comments": {
+    "facebook": "done",
+    "instagram": "done",
+    "youtube": "failed"
+   }
   }
  }
 }
