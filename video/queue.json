@@ -1,13 +1,13 @@
 {
-  "date": "2027-01-01",
+  "date": "2027-01-02",
   "video1": {
-    "topic_id": "jensen-huang-admits-to-at-least-two-more-extramarital-affairs-with-foreign-natio",
+    "topic_id": "jensen-huang-testified-jd-vance-called-nvidia-board-to-get-him-reinstated-as-ceo",
     "category": "tech",
     "slot": "morning",
     "score": 6.91
   },
   "video2": {
-    "topic_id": "til-that-nfl-teams-are-required-to-provide-the-visiting-team-with-three-dozen-sl",
+    "topic_id": "til-of-operation-cowboy-in-which-u-s-and-surrendered-german-forces-fought-togeth",
     "category": "facts",
     "slot": "evening",
     "score": 6.91
