@@ -1,13 +1,13 @@
 {
-  "date": "2027-01-02",
+  "date": "2027-01-03",
   "video1": {
-    "topic_id": "jensen-huang-testified-jd-vance-called-nvidia-board-to-get-him-reinstated-as-ceo",
+    "topic_id": "iran-threatens-to-attack-ai-data-centers-disgruntled-us-residents-send-addresses",
     "category": "tech",
     "slot": "morning",
     "score": 6.91
   },
   "video2": {
-    "topic_id": "til-of-operation-cowboy-in-which-u-s-and-surrendered-german-forces-fought-togeth",
+    "topic_id": "til-that-charles-guiteau-the-killer-of-us-president-james-garfield-bought-a-44-b",
     "category": "facts",
     "slot": "evening",
     "score": 6.91
